@@ -30,6 +30,11 @@
 #include "moreuuids.h"
 #include "../DSUtil/ISOLang.h"
 
+#if !TRACE_SUBTITLES
+#undef TRACE
+#define TRACE(...)
+#endif
+
 // our first format id
 #define __GAB1__ "GAB1"
 
@@ -161,21 +166,14 @@ HRESULT CSubtitleInputPin::CompleteConnect(IPin* pReceivePin)
                     mt.pbFormat[dwOffset + 2] = 0xbf;
                 }
 
-                bool success = false;
+                // process with own parser first, even when using libass, since we need certain info like PlayRes
+                pRTS->Open(mt.pbFormat + dwOffset, mt.cbFormat - dwOffset, DEFAULT_CHARSET, pRTS->m_name);
 #if USE_LIBASS
                 if (pRTS->m_LibassContext.m_renderUsingLibass) {
-                    success = pRTS->m_LibassContext.LoadASSTrack((char*)m_mt.Format() + psi->dwOffset, m_mt.FormatLength() - psi->dwOffset, subtype_ass ? Subtitle::ASS : Subtitle::SRT);
+                    bool success = pRTS->m_LibassContext.LoadASSTrack((char*)m_mt.Format() + psi->dwOffset, m_mt.FormatLength() - psi->dwOffset, subtype_ass ? Subtitle::ASS : Subtitle::SRT);
+                    pRTS->m_LibassContext.m_renderUsingLibass = success && pRTS->m_LibassContext.IsLibassActive();
                 }
 #endif
-#if USE_LIBASS
-                if (!success || !pRTS->m_LibassContext.IsLibassActive()) {
-                    pRTS->m_LibassContext.m_renderUsingLibass = false;
-#endif
-                    success = pRTS->Open(mt.pbFormat + dwOffset, mt.cbFormat - dwOffset, DEFAULT_CHARSET, pRTS->m_name);
-#if USE_LIBASS
-                }
-#endif
-                ASSERT(success);
             }
         } else if (m_mt.subtype == MEDIASUBTYPE_VOBSUB) {
             if (!(m_pSubStream = DEBUG_NEW CVobSubStream(m_pSubLock))) {
@@ -486,24 +484,31 @@ REFERENCE_TIME CSubtitleInputPin::DecodeSample(const std::unique_ptr<SubtitleSam
                 FastTrim(str);
                 if (!str.IsEmpty()) {
                     STSEntry stse;
-
                     int fields = m_mt.subtype == MEDIASUBTYPE_ASS2 ? 10 : 9;
-
+                    if (pRTS->event_param == 0b011111000001) { // non-standard variant
+                        fields = 4;
+                    }
                     CAtlList<CStringW> sl;
                     ExplodeNoTrim(str, sl, ',', fields);
                     if (sl.GetCount() == (size_t)fields) {
                         stse.readorder = wcstol(sl.RemoveHead(), nullptr, 10);
                         stse.layer = wcstol(sl.RemoveHead(), nullptr, 10);
                         stse.style = sl.RemoveHead(); // no trim, its value is a lookup key
-                        stse.actor = sl.RemoveHead().Trim();
-                        stse.marginRect.left = wcstol(sl.RemoveHead(), nullptr, 10);
-                        stse.marginRect.right = wcstol(sl.RemoveHead(), nullptr, 10);
-                        stse.marginRect.top = stse.marginRect.bottom = wcstol(sl.RemoveHead(), nullptr, 10);
+                        if (fields >= 9) {
+                            stse.actor = sl.RemoveHead().Trim();
+                            stse.marginRect.left = wcstol(sl.RemoveHead(), nullptr, 10);
+                            stse.marginRect.right = wcstol(sl.RemoveHead(), nullptr, 10);
+                            stse.marginRect.top = stse.marginRect.bottom = wcstol(sl.RemoveHead(), nullptr, 10);
+                        }
                         if (fields == 10) {
                             stse.marginRect.bottom = wcstol(sl.RemoveHead(), nullptr, 10);
                         }
-                        stse.effect = sl.RemoveHead().Trim();
+                        if (fields >= 9) {
+                            stse.effect = sl.RemoveHead().Trim();
+                        }
                         stse.str = sl.RemoveHead().Trim();
+                    } else {
+                        ASSERT(false);
                     }
 
                     if (!stse.str.IsEmpty()) {

@@ -33,6 +33,12 @@
 #include <functional>
 #include "ScreenUtil.h"
 
+#include "mpc-hc_config.h"
+
+#if !TRACE_SUBTITLES
+#define TRACE(...)
+#endif
+
 CSubPicAllocatorPresenterImpl::CSubPicAllocatorPresenterImpl(HWND hWnd, HRESULT& hr, CString* _pError)
     : CUnknown(NAME("CSubPicAllocatorPresenterImpl"), nullptr)
     , m_hWnd(hWnd)
@@ -90,6 +96,9 @@ void CSubPicAllocatorPresenterImpl::InitMaxSubtitleTextureSize(int maxSizeX, int
             m_maxSubtitleTextureSize.cy = maxSizeY;
         }
     }
+#if DEBUG_OVERRIDE_TEXTURE_SIZE
+    m_maxSubtitleTextureSize = CSize(DEBUG_OVERRIDE_TEXTURE_SIZE_WIDTH, DEBUG_OVERRIDE_TEXTURE_SIZE_HEIGHT);
+#endif
     m_curSubtitleTextureSize = m_maxSubtitleTextureSize;
     TRACE(_T("CSubPicAllocatorPresenterImpl::InitMaxSubtitleTextureSize %dx%d\n"), m_maxSubtitleTextureSize.cx, m_maxSubtitleTextureSize.cy);
 }
@@ -146,15 +155,10 @@ STDMETHODIMP_(void) CSubPicAllocatorPresenterImpl::SetPosition(RECT w, RECT v)
 {
     bool bWindowPosChanged = !!(m_windowRect != w);
     bool bWindowSizeChanged = !!(m_windowRect.Size() != CRect(w).Size());
+    bool bVideoRectChanged = !!(m_videoRect != v);
 
     m_windowRect = w;
-
-    CRect videoRect(v);
-    videoRect.OffsetRect(-m_windowRect.TopLeft());
-
-    bool bVideoRectChanged = !!(m_videoRect != videoRect);
-
-    m_videoRect = videoRect;
+    m_videoRect = v;
 
     if (m_pAllocator && (bWindowPosChanged || bWindowSizeChanged || bVideoRectChanged)) {
         if (m_windowRect.Width() != m_curSubtitleTextureSize.cx || m_windowRect.Height() != m_curSubtitleTextureSize.cy) {
@@ -236,7 +240,8 @@ STDMETHODIMP_(void) CSubPicAllocatorPresenterImpl::SetSubPicProvider(ISubPicProv
     }
 
     if (m_pAllocator) {
-        m_pAllocator->SetCurSize(CSize(m_windowRect.Width(), m_windowRect.Height()));
+        m_pAllocator->SetMaxTextureSize(m_curSubtitleTextureSize);
+        m_pAllocator->SetCurSize(m_windowRect.Size());
         m_pAllocator->SetCurVidRect(m_videoRect);
     }
 
@@ -490,8 +495,9 @@ STDMETHODIMP CSubPicAllocatorPresenterImpl::GetString(LPCSTR field, LPWSTR* valu
     } else if (!strcmp(field, "yuvMatrix")) {
         ret = L"None";
 
-        if (m_inputMediaType.IsValid() && m_inputMediaType.formattype == FORMAT_VideoInfo2) {
+        if (m_inputMediaType.IsValid() && m_inputMediaType.formattype == FORMAT_VideoInfo2 && m_inputMediaType.pbFormat) {
             VIDEOINFOHEADER2* pVIH2 = (VIDEOINFOHEADER2*)m_inputMediaType.pbFormat;
+            PBITMAPINFOHEADER pBIH = &pVIH2->bmiHeader;
 
             if (pVIH2->dwControlFlags & AMCONTROL_COLORINFO_PRESENT) {
                 DXVA2_ExtendedFormat& flags = (DXVA2_ExtendedFormat&)pVIH2->dwControlFlags;
@@ -511,9 +517,28 @@ STDMETHODIMP CSubPicAllocatorPresenterImpl::GetString(LPCSTR field, LPWSTR* valu
                     case 4:
                         ret.Append(L"2020");
                         break;
-                    default:
-                        ret = L"None";
+                    case 0:
+                        // guess
+                        if (pBIH) {
+                            if (pBIH->biWidth <= 1024 && abs(pBIH->biWidth) <= 576) {
+                                ret.Append(L"601");
+                            } else {
+                                ret.Append(L"709");
+                            }
+                        } else {
+                            ret.Append(L"none");
+                        }
                         break;
+                    default:
+                        ret.Append(L"none");
+                        break;
+                }
+            } else if (pBIH) {
+                // guess
+                if (pBIH->biWidth <= 1024 && abs(pBIH->biWidth) <= 576) {
+                    ret = L"TV.601";
+                } else {
+                    ret = L"TV.709";
                 }
             }
         }

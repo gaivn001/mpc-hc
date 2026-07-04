@@ -25,6 +25,7 @@
 
 #include "CMPCThemePPageBase.h"
 #include "CMPCThemeSpinButtonCtrl.h"
+#include "CMPCThemeRadioOrCheck.h"
 #include "CMPCThemeEdit.h"
 
 class CPPageTheme : public CMPCThemePPageBase
@@ -36,27 +37,25 @@ private:
     int m_iModernSeekbarHeight;
     CMPCThemeSpinButtonCtrl m_ModernSeekbarHeightCtrl;
     CMPCThemeEdit m_ModernSeekbarHeightEdit;
-    CMPCThemeSpinButtonCtrl m_DefaultToolbarSizeCtrl;
     CMPCThemeComboBox m_ThemeMode;
     int m_iThemeMode;
     CMPCThemeComboBox m_langsComboBox;
     CMPCThemeComboBox m_HoverPosition;
     int m_nPosLangEnglish;
-    int m_iDefaultToolbarSize;
     CMPCThemeComboBox m_FontSize;
     CMPCThemeComboBox m_FontType;
     int m_nOSDSize;
 
-    BOOL m_fUseSeekbarHover;
     CString m_strOSDFont;
 
     BOOL m_fShowChapters;
-    CMPCThemeComboBox m_HoverType;
     int m_iSeekPreviewSize;
     CMPCThemeSpinButtonCtrl m_SeekPreviewSizeCtrl;
     CMPCThemeEdit m_SeekPreviewSizeEdit;
     BOOL m_fShowOSD;
+    BOOL m_fShowCurrentTimeInOSD;
     BOOL m_bShowVideoInfoInStatusbar;
+    BOOL m_bShowAudioFormatInStatusbar;
     BOOL m_bShowLangInStatusbar;
     BOOL m_bShowFPSInStatusbar;
     BOOL m_bShowABMarksInStatusbar;
@@ -65,6 +64,9 @@ private:
     BOOL m_bHideWindowedControls;
     BOOL m_bUseEnhancedTaskBar;
     BOOL m_bUseSMTC;
+    BOOL m_bShowPreview;
+    BOOL m_bShowTime;
+    CMPCThemeRadioOrCheck m_ShowTimeCtrl;
 public:
     CPPageTheme();
     virtual ~CPPageTheme();
@@ -78,13 +80,15 @@ protected:
     virtual BOOL OnInitDialog();
     virtual BOOL OnApply();
 
-    void HoverEnableSubControls(bool hoverEnabled);
+    void PreviewEnableSubControls(bool hoverEnabled);
     void ThemeEnableSubControls(bool themeEnabled);
 
     DECLARE_MESSAGE_MAP()
 public:
     afx_msg BOOL OnToolTipNotify(UINT id, NMHDR* pNMH, LRESULT* pResult);
-    afx_msg void OnHoverClicked();
+    afx_msg void OnPreviewClicked();
+    afx_msg void OnTimeClicked();
     afx_msg void OnThemeClicked();
     afx_msg void OnChngOSDCombo();
+    void AdjustDynamicWidgets();
 };

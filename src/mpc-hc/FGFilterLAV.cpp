@@ -96,7 +96,7 @@ bool CFGFilterLAV::CheckVersion(CString filterPath)
         lav_version = fversion;
     }
 
-    return fversion >= LAV_FILTERS_VERSION(0, 68, 0, 0);
+    return fversion >= LAV_FILTERS_VERSION(0, 77, 0, 0);
 }
 
 CString CFGFilterLAV::GetVersion(LAVFILTER_TYPE filterType /*= INVALID*/)
@@ -204,7 +204,17 @@ HRESULT CFGFilterLAV::PropertyPageCallback(IBaseFilter* pBF)
 {
     CheckPointer(pBF, E_POINTER);
 
-    CComPropertySheet ps(IDS_PROPSHEET_PROPERTIES, AfxGetMyApp()->GetMainWnd());
+    // If called from a non-main thread (e.g. LAV tray icon callback), marshal
+    // to the main thread via PostMessage so the property sheet runs there.
+    // This avoids a cross-thread SendMessage deadlock in NotifyFloatingWindows.
+    CWnd* pMainWnd = AfxGetMyApp()->GetMainWnd();
+    if (pMainWnd && ::GetCurrentThreadId() != ::GetWindowThreadProcessId(pMainWnd->m_hWnd, nullptr)) {
+        pBF->AddRef();
+        pMainWnd->PostMessage(WM_LAV_PROPPAGE_CALLBACK, 0, reinterpret_cast<LPARAM>(pBF));
+        return S_OK;
+    }
+
+    CComPropertySheet ps(IDS_PROPSHEET_PROPERTIES, pMainWnd);
 
     // Find out which internal filter we are opening the property page for
     CFGFilterLAV::LAVFILTER_TYPE LAVFilterType = CFGFilterLAV::INVALID;
@@ -270,7 +280,10 @@ HRESULT CFGFilterLAVSplitterBase::Create(IBaseFilter** ppBF, CInterfaceList<IUnk
 
             if (SUCCEEDED(hr)) {
                 if (isPreview) {
+                    pLAVFSettings->SetMaxQueueMemSize(20);
                     pLAVFSettings->SetMaxQueueSize(50);
+                    pLAVFSettings->SetSubstreamsEnabled(false);
+                    pLAVFSettings->SetSubtitleMode(LAVSubtitleMode_NoSubs);
                 } else {
                     Settings settings;
                     if (settings.GetSettings(pLAVFSettings)) { // Get default settings from LAVSplitter
@@ -389,9 +402,7 @@ void CFGFilterLAVSplitterBase::Settings::SaveSettings()
 
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVSPLITTER, _T("MatroskaExternalSegments"), bMatroskaExternalSegments);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 75, 1, 44)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVSPLITTER, _T("StreamSwitchReselectSubs"), bStreamSwitchReselectSubs);
-    }
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVSPLITTER, _T("StreamSwitchReselectSubs"), bStreamSwitchReselectSubs);
 
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVSPLITTER, _T("StreamSwitchRemoveAudio"), bStreamSwitchRemoveAudio);
 
@@ -446,11 +457,7 @@ bool CFGFilterLAVSplitterBase::Settings::GetSettings(CComQIPtr<ILAVFSettings> pL
 
     bMatroskaExternalSegments = pLAVFSettings->GetLoadMatroskaExternalSegments();
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 75, 1, 44)) {
-        bStreamSwitchReselectSubs = pLAVFSettings->GetStreamSwitchReselectSubtitles();
-    } else {
-        bStreamSwitchReselectSubs = FALSE;
-    }
+    bStreamSwitchReselectSubs = pLAVFSettings->GetStreamSwitchReselectSubtitles();
 
     bStreamSwitchRemoveAudio = pLAVFSettings->GetStreamSwitchRemoveAudio();
 
@@ -491,9 +498,7 @@ bool CFGFilterLAVSplitterBase::Settings::SetSettings(CComQIPtr<ILAVFSettings> pL
 
     pLAVFSettings->SetLoadMatroskaExternalSegments(bMatroskaExternalSegments);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 75, 1, 44)) {
-        pLAVFSettings->SetStreamSwitchReselectSubtitles(bStreamSwitchReselectSubs);
-    }
+    pLAVFSettings->SetStreamSwitchReselectSubtitles(bStreamSwitchReselectSubs);
 
     pLAVFSettings->SetStreamSwitchRemoveAudio(bStreamSwitchRemoveAudio);
 
@@ -762,33 +767,20 @@ void CFGFilterLAVVideo::Settings::LoadSettings()
     bHWFormats[HWCodec_VC1] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("vc1"), bHWFormats[HWCodec_VC1]);
     bHWFormats[HWCodec_MPEG2] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("mpeg2"), bHWFormats[HWCodec_MPEG2]);
     bHWFormats[HWCodec_MPEG4] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("mpeg4"), bHWFormats[HWCodec_MPEG4]);
-    bHWFormats[HWCodec_MPEG2DVD] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("dvd"), bHWFormats[HWCodec_MPEG2DVD]);
     bHWFormats[HWCodec_HEVC] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("hevc"), bHWFormats[HWCodec_HEVC]);
     bHWFormats[HWCodec_VP9] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("vp9"), bHWFormats[HWCodec_VP9]);
     bHWFormats[HWCodec_H264MVC] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("h264mvc"), bHWFormats[HWCodec_H264MVC]);
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 1, 87)) {
-        bHWFormats[HWCodec_AV1] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("av1"), bHWFormats[HWCodec_AV1]);
-    }
+    bHWFormats[HWCodec_AV1] = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("av1"), bHWFormats[HWCodec_AV1]);
 
     dwHWAccelResFlags = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWResFlags"), dwHWAccelResFlags);
-
     dwHWDeintMode = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWDeintMode"), dwHWDeintMode);
-
     dwHWDeintOutput = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWDeintOutput"), dwHWDeintOutput);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 69, 0, 0)) {
-        dwHWAccelDeviceDXVA2 = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2"), dwHWAccelDeviceDXVA2);
-        dwHWAccelDeviceDXVA2Desc = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2Desc"), dwHWAccelDeviceDXVA2Desc);
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 71, 0, 0)) {
-        dwHWAccelDeviceD3D11 = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11"), dwHWAccelDeviceD3D11);
-        dwHWAccelDeviceD3D11Desc = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11Desc"), dwHWAccelDeviceD3D11Desc);
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 70, 0, 0)) {
-        bHWAccelCUVIDXVA = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelCUVIDXVA"), bHWAccelCUVIDXVA);
-    }
+    dwHWAccelDeviceDXVA2 = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2"), dwHWAccelDeviceDXVA2);
+    dwHWAccelDeviceDXVA2Desc = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2Desc"), dwHWAccelDeviceDXVA2Desc);
+    dwHWAccelDeviceD3D11 = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11"), dwHWAccelDeviceD3D11);
+    dwHWAccelDeviceD3D11Desc = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11Desc"), dwHWAccelDeviceD3D11Desc);
+    bHWAccelCUVIDXVA = pApp->GetProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelCUVIDXVA"), bHWAccelCUVIDXVA);
 }
 
 void CFGFilterLAVVideo::Settings::SaveSettings()
@@ -824,31 +816,19 @@ void CFGFilterLAVVideo::Settings::SaveSettings()
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("vc1"), bHWFormats[HWCodec_VC1]);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("mpeg2"), bHWFormats[HWCodec_MPEG2]);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("mpeg4"), bHWFormats[HWCodec_MPEG4]);
-    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("dvd"), bHWFormats[HWCodec_MPEG2DVD]);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("hevc"), bHWFormats[HWCodec_HEVC]);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("vp9"), bHWFormats[HWCodec_VP9]);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("h264mvc"), bHWFormats[HWCodec_H264MVC]);
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 1, 87)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("av1"), bHWFormats[HWCodec_AV1]);
-    }
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("av1"), bHWFormats[HWCodec_AV1]);
 
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWResFlags"), dwHWAccelResFlags);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWDeintMode"), dwHWDeintMode);
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWDeintOutput"), dwHWDeintOutput);
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 69, 0, 0)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2"), dwHWAccelDeviceDXVA2);
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2Desc"), dwHWAccelDeviceDXVA2Desc);
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 71, 0, 0)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11"), dwHWAccelDeviceD3D11);
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11Desc"), dwHWAccelDeviceD3D11Desc);
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 70, 0, 0)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelCUVIDXVA"), bHWAccelCUVIDXVA);
-    }
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2"), dwHWAccelDeviceDXVA2);
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceDXVA2Desc"), dwHWAccelDeviceDXVA2Desc);
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11"), dwHWAccelDeviceD3D11);
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelDeviceD3D11Desc"), dwHWAccelDeviceD3D11Desc);
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccelCUVIDXVA"), bHWAccelCUVIDXVA);
 }
 
 bool CFGFilterLAVVideo::Settings::GetSettings(CComQIPtr<ILAVVideoSettings> pLAVFSettings)
@@ -886,30 +866,12 @@ bool CFGFilterLAVVideo::Settings::GetSettings(CComQIPtr<ILAVVideoSettings> pLAVF
     }
 
     dwHWAccelResFlags = pLAVFSettings->GetHWAccelResolutionFlags();
-
     dwHWDeintMode = pLAVFSettings->GetHWAccelDeintMode();
-
     dwHWDeintOutput = pLAVFSettings->GetHWAccelDeintOutput();
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 69, 0, 0)) {
-        dwHWAccelDeviceDXVA2 = pLAVFSettings->GetHWAccelDeviceIndex(HWAccel_DXVA2CopyBack, &dwHWAccelDeviceDXVA2Desc);
-    } else {
-        dwHWAccelDeviceDXVA2 = LAVHWACCEL_DEVICE_DEFAULT;
-        dwHWAccelDeviceDXVA2Desc = 0;
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 71, 0, 0)) {
-        dwHWAccelDeviceD3D11 = pLAVFSettings->GetHWAccelDeviceIndex(HWAccel_D3D11, &dwHWAccelDeviceD3D11Desc);
-    } else {
-        dwHWAccelDeviceD3D11 = LAVHWACCEL_DEVICE_DEFAULT;
-        dwHWAccelDeviceD3D11Desc = 0;
-    }
-
-    if (lav_version >= LAV_FILTERS_VERSION(0, 70, 0, 0)) {
-        bHWAccelCUVIDXVA = pLAVFSettings->GetHWAccelDeintHQ();
-    } else {
-        bHWAccelCUVIDXVA = TRUE;
-    }
+    dwHWAccelDeviceDXVA2 = pLAVFSettings->GetHWAccelDeviceIndex(HWAccel_DXVA2CopyBack, &dwHWAccelDeviceDXVA2Desc);
+    dwHWAccelDeviceD3D11 = pLAVFSettings->GetHWAccelDeviceIndex(HWAccel_D3D11, &dwHWAccelDeviceD3D11Desc);
+    bHWAccelCUVIDXVA = pLAVFSettings->GetHWAccelDeintHQ();
 
     return true;
 }
@@ -949,20 +911,12 @@ bool CFGFilterLAVVideo::Settings::SetSettings(CComQIPtr<ILAVVideoSettings> pLAVF
     }
 
     pLAVFSettings->SetHWAccelResolutionFlags(dwHWAccelResFlags);
-
     pLAVFSettings->SetHWAccelDeintMode((LAVHWDeintModes)dwHWDeintMode);
-
     pLAVFSettings->SetHWAccelDeintOutput((LAVDeintOutput)dwHWDeintOutput);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 69, 0, 0)) {
-        pLAVFSettings->SetHWAccelDeviceIndex(HWAccel_DXVA2CopyBack, dwHWAccelDeviceDXVA2, dwHWAccelDeviceDXVA2Desc);
-    }
-    if (lav_version >= LAV_FILTERS_VERSION(0, 71, 0, 0)) {
-        pLAVFSettings->SetHWAccelDeviceIndex(HWAccel_D3D11, dwHWAccelDeviceD3D11, dwHWAccelDeviceD3D11Desc);
-    }
-    if (lav_version >= LAV_FILTERS_VERSION(0, 70, 0, 0)) {
-        pLAVFSettings->SetHWAccelDeintHQ(bHWAccelCUVIDXVA);
-    }
+    pLAVFSettings->SetHWAccelDeviceIndex(HWAccel_DXVA2CopyBack, dwHWAccelDeviceDXVA2, dwHWAccelDeviceDXVA2Desc);
+    pLAVFSettings->SetHWAccelDeviceIndex(HWAccel_D3D11, dwHWAccelDeviceD3D11, dwHWAccelDeviceD3D11Desc);
+    pLAVFSettings->SetHWAccelDeintHQ(bHWAccelCUVIDXVA);
 
     // Force RV1/2 and v210/v410 enabled, the user can control it from our own options
     pLAVFSettings->SetFormatConfiguration(Codec_RV12, TRUE);
@@ -1051,9 +1005,7 @@ void CFGFilterLAVAudio::Settings::LoadSettings()
 
     bDTSHDFraming = pApp->GetProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("DTSHDFraming"), bDTSHDFraming);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 0, 0)) {
-        bBitstreamingFallback = pApp->GetProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("BitstreamingFallback"), bBitstreamingFallback);
-    }
+    bBitstreamingFallback = pApp->GetProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("BitstreamingFallback"), bBitstreamingFallback);
 
     bAutoAVSync = pApp->GetProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("AutoAVSync"), bAutoAVSync);
 
@@ -1109,9 +1061,7 @@ void CFGFilterLAVAudio::Settings::SaveSettings()
 
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("DTSHDFraming"), bDTSHDFraming);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 0, 0)) {
-        pApp->WriteProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("BitstreamingFallback"), bBitstreamingFallback);
-    }
+    pApp->WriteProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("BitstreamingFallback"), bBitstreamingFallback);
 
     pApp->WriteProfileInt(IDS_R_INTERNAL_LAVAUDIO, _T("AutoAVSync"), bAutoAVSync);
 
@@ -1166,11 +1116,7 @@ bool CFGFilterLAVAudio::Settings::GetSettings(CComQIPtr<ILAVAudioSettings> pLAVF
 
     bDTSHDFraming = pLAVFSettings->GetDTSHDFraming();
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 0, 0)) {
-        bBitstreamingFallback = pLAVFSettings->GetBitstreamingFallback();
-    } else {
-        bBitstreamingFallback = FALSE;
-    }
+    bBitstreamingFallback = pLAVFSettings->GetBitstreamingFallback();
 
     bAutoAVSync = pLAVFSettings->GetAutoAVSync();
 
@@ -1219,10 +1165,8 @@ bool CFGFilterLAVAudio::Settings::SetSettings(CComQIPtr<ILAVAudioSettings> pLAVF
 
     pLAVFSettings->SetDTSHDFraming(bDTSHDFraming);
 
-    if (lav_version >= LAV_FILTERS_VERSION(0, 74, 0, 0)) {
-        pLAVFSettings->SetBitstreamingFallback(bBitstreamingFallback);
-    }
-
+    pLAVFSettings->SetBitstreamingFallback(bBitstreamingFallback);
+ 
     pLAVFSettings->SetAutoAVSync(bAutoAVSync);
 
     pLAVFSettings->SetExpandMono(bExpandMono);

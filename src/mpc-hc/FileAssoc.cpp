@@ -74,10 +74,6 @@ CFileAssoc::CFileAssoc()
     , m_bNoRecentDocs(false)
     , m_checkIconsAssocInactiveEvent(TRUE, TRUE) // initially set, manual reset
 {
-    // Default manager (requires at least Vista)
-    VERIFY(CoCreateInstance(CLSID_ApplicationAssociationRegistration, nullptr,
-                            CLSCTX_INPROC, IID_PPV_ARGS(&m_pAAR)) != CO_E_NOTINITIALIZED);
-
     m_handlers[0] = { _T("VideoFiles"), _T(" %1"), IDS_AUTOPLAY_PLAYVIDEO };
     m_handlers[1] = { _T("MusicFiles"), _T(" %1"), IDS_AUTOPLAY_PLAYMUSIC };
     m_handlers[2] = { _T("CDAudio"), _T(" %1 /cd"), IDS_AUTOPLAY_PLAYAUDIOCD };
@@ -89,6 +85,15 @@ CFileAssoc::~CFileAssoc()
     HANDLE hEvent = m_checkIconsAssocInactiveEvent;
     DWORD dwEvent;
     VERIFY(CoWaitForMultipleHandles(0, INFINITE, 1, &hEvent, &dwEvent) == S_OK);
+}
+
+void CFileAssoc::LoadAAR()
+{
+    if (!m_pAAR) {
+        // Default manager (requires at least Vista)
+        VERIFY(CoCreateInstance(CLSID_ApplicationAssociationRegistration, nullptr,
+                            CLSCTX_INPROC, IID_PPV_ARGS(&m_pAAR)) != CO_E_NOTINITIALIZED);
+    }
 }
 
 std::shared_ptr<const CFileAssoc::IconLib> CFileAssoc::GetIconLib() const
@@ -136,6 +141,7 @@ bool CFileAssoc::RegisterApp()
 {
     bool success = false;
 
+    LoadAAR();
     if (m_pAAR) {
         CString appIcon = _T("\"") + PathUtils::GetProgramPath(true) + _T("\",0");
 
@@ -198,6 +204,7 @@ bool CFileAssoc::Register(CString ext, CString strLabel, bool bRegister, bool bA
             if (ERROR_SUCCESS != key.Create(HKEY_CLASSES_ROOT, strProgID + _T("\\shell\\enqueue"))
                     || ERROR_SUCCESS != key.SetStringValue(nullptr, ResStr(IDS_ADD_TO_PLAYLIST))
                     || ERROR_SUCCESS != key.SetStringValue(_T("Icon"), appIcon)
+                    || ERROR_SUCCESS != key.SetStringValue(_T("MultiSelectModel"), _T("Player"))
                     || ERROR_SUCCESS != key.Create(HKEY_CLASSES_ROOT, strProgID + _T("\\shell\\enqueue\\command"))
                     || ERROR_SUCCESS != key.SetStringValue(nullptr, m_strEnqueueCommand)) {
                 return false;
@@ -213,6 +220,7 @@ bool CFileAssoc::Register(CString ext, CString strLabel, bool bRegister, bool bA
             return false;
         }
         if (ERROR_SUCCESS != key.SetStringValue(nullptr, ResStr(IDS_OPEN_WITH_MPC))
+                || ERROR_SUCCESS != key.SetStringValue(_T("MultiSelectModel"), _T("Player"))
                 || ERROR_SUCCESS != key.SetStringValue(_T("Icon"), appIcon)) {
             return false;
         }
@@ -579,7 +587,7 @@ bool CFileAssoc::GetAssociatedExtensions(const CMediaFormats& mf, CAtlList<CStri
     return !exts.IsEmpty();
 }
 
-bool CFileAssoc::GetAssociatedExtensionsFromRegistry(CAtlList<CString>& exts) const
+bool CFileAssoc::GetAssociatedExtensionsFromRegistry(CAtlList<CString>& exts)
 {
     exts.RemoveAll();
 
@@ -588,6 +596,8 @@ bool CFileAssoc::GetAssociatedExtensionsFromRegistry(CAtlList<CString>& exts) co
     DWORD i = 0;
     CString keyName, ext;
     DWORD len = MAX_PATH;
+
+    LoadAAR();
 
     while ((ret = rkHKCR.EnumKey(i, keyName.GetBuffer(len), &len)) != ERROR_NO_MORE_ITEMS) {
         if (ret == ERROR_SUCCESS) {
@@ -718,9 +728,9 @@ void CFileAssoc::CheckIconsAssoc()
     DWORD dwEvent;
     VERIFY(CoWaitForMultipleHandles(0, INFINITE, 1, &hEvent, &dwEvent) == S_OK);
     m_checkIconsAssocInactiveEvent.Reset();
-    std::thread(
-        [this] { CheckIconsAssocThread(); }
-    ).detach();
+    try {
+        std::thread([this] { CheckIconsAssocThread(); }).detach();
+    } catch (...) {}
 }
 
 bool CFileAssoc::ShowWindowsAssocDialog() const

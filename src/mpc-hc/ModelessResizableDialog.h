@@ -1,9 +1,9 @@
 #pragma once
-#include "CMPCThemeResizableDialog.h"
-class CModelessResizableDialog : public CMPCThemeResizableDialog {
+#include "DpiAwareResizableDialog.h"
+class CModelessResizableDialog : public CDpiAwareResizableDialog {
 public:
     CModelessResizableDialog(UINT nIDTemplate, CWnd* pParent);
-    virtual BOOL Create(UINT nIDTemplate, CWnd* pParentWnd, bool showOnWindowPlacement = true);
+    virtual BOOL Create(UINT nIDTemplate, CWnd* pParentWnd);
     void HideDialog(INT_PTR ret);
     DECLARE_MESSAGE_MAP()
 protected:

@@ -10,7 +10,6 @@ private:
     bool isHover;
     BOOL isAuto;
     CBrush bgBrush;
-    DWORD buttonStyle;
     enum RadioOrCheck {
         radioType,
         checkType,
@@ -33,5 +32,6 @@ public:
     afx_msg void OnEnable(BOOL bEnable);
     afx_msg BOOL OnEraseBkgnd(CDC* pDC);
     void setFileDialogChild(bool set) { isFileDialogChild = set; };
+    afx_msg void OnUpdateUIState(UINT nAction, UINT nUIElement);
 };
 

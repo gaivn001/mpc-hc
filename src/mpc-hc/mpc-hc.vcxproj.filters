@@ -62,9 +62,6 @@
     <Filter Include="Property Dialogs\File Properties\Pages">
       <UniqueIdentifier>{4a9b9989-f6a5-499e-9611-c7bfe024b7a3}</UniqueIdentifier>
     </Filter>
-    <Filter Include="Integration\Skype">
-      <UniqueIdentifier>{3e62affc-727b-4af9-95eb-76f4eb63918c}</UniqueIdentifier>
-    </Filter>
     <Filter Include="Integration\Web">
       <UniqueIdentifier>{d7f40587-25b5-46f1-90bb-6751caca4922}</UniqueIdentifier>
     </Filter>
@@ -325,9 +322,6 @@
     <ClCompile Include="ShockwaveGraph.cpp">
       <Filter>Graph\Shockwave Flash</Filter>
     </ClCompile>
-    <ClCompile Include="SkypeMoodMsgHandler.cpp">
-      <Filter>Integration\Skype</Filter>
-    </ClCompile>
     <ClCompile Include="StaticLink.cpp">
       <Filter>Custom Controls</Filter>
     </ClCompile>
@@ -341,9 +335,6 @@
       <Filter>Subtitles</Filter>
     </ClCompile>
     <ClCompile Include="SubtitlesProvidersUtils.cpp">
-      <Filter>Subtitles</Filter>
-    </ClCompile>
-    <ClCompile Include="SubtitleUpDlg.cpp">
       <Filter>Subtitles</Filter>
     </ClCompile>
     <ClCompile Include="SubtitleDlDlg.cpp">
@@ -415,9 +406,6 @@
       <Filter>Main View</Filter>
     </ClCompile>
     <ClCompile Include="FullscreenWnd.cpp">
-      <Filter>Main View</Filter>
-    </ClCompile>
-    <ClCompile Include="VMROSD.cpp">
       <Filter>Main View</Filter>
     </ClCompile>
     <ClCompile Include="PlayerCaptureBar.cpp">
@@ -603,6 +591,49 @@
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClCompile>
     <ClCompile Include="CMPCThemePropPageButton.cpp">
+      <Filter>MPCTheme</Filter>
+    </ClCompile>
+    <ClCompile Include="STB_Image.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="CMPCThemeResizablePropertyPage.cpp">
+      <Filter>MPCTheme</Filter>
+    </ClCompile>
+    <ClCompile Include="CMPCThemeResizablePropertySheet.cpp">
+      <Filter>MPCTheme</Filter>
+    </ClCompile>
+    <ClCompile Include="RarEntrySelectorDialog.cpp" />
+    <ClCompile Include="OSD.cpp">
+      <Filter>Main View</Filter>
+    </ClCompile>
+    <ClCompile Include="WicUtils.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="PPageMouse.cpp">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClCompile>
+    <ClCompile Include="AddCommandDlg.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="MPCFolderPickerDialog.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="PPageToolBar.cpp">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClCompile>
+    <ClCompile Include="PPageToolBarLayout.cpp">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClCompile>
+    <ClCompile Include="CMPCThemeScrollBarRenderer.cpp">
+      <Filter>MPCTheme</Filter>
+    </ClCompile>
+    <ClCompile Include="DpiAwareResizableDialog.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="CMPCThemeModelessResizableDialog.cpp">
+      <Filter>MPCTheme</Filter>
+    </ClCompile>
+    <ClCompile Include="CMPCThemeProgressCtrl.cpp">
       <Filter>MPCTheme</Filter>
     </ClCompile>
   </ItemGroup>
@@ -847,9 +878,6 @@
     <ClInclude Include="ShockwaveGraph.h">
       <Filter>Graph\Shockwave Flash</Filter>
     </ClInclude>
-    <ClInclude Include="SkypeMoodMsgHandler.h">
-      <Filter>Integration\Skype</Filter>
-    </ClInclude>
     <ClInclude Include="StaticLink.h">
       <Filter>Custom Controls</Filter>
     </ClInclude>
@@ -866,9 +894,6 @@
       <Filter>Subtitles</Filter>
     </ClInclude>
     <ClInclude Include="SubtitlesProvidersUtils.h">
-      <Filter>Subtitles</Filter>
-    </ClInclude>
-    <ClInclude Include="SubtitleUpDlg.h">
       <Filter>Subtitles</Filter>
     </ClInclude>
     <ClInclude Include="SubtitleDlDlg.h">
@@ -950,9 +975,6 @@
       <Filter>Main View</Filter>
     </ClInclude>
     <ClInclude Include="FullscreenWnd.h">
-      <Filter>Main View</Filter>
-    </ClInclude>
-    <ClInclude Include="VMROSD.h">
       <Filter>Main View</Filter>
     </ClInclude>
     <ClInclude Include="..\..\include\version.h">
@@ -1148,6 +1170,49 @@
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClInclude>
     <ClInclude Include="CMPCThemePropPageButton.h">
+      <Filter>MPCTheme</Filter>
+    </ClInclude>
+    <ClInclude Include="CMPCThemeResizablePropertyPage.h">
+      <Filter>MPCTheme</Filter>
+    </ClInclude>
+    <ClInclude Include="CMPCThemeResizablePropertySheet.h">
+      <Filter>MPCTheme</Filter>
+    </ClInclude>
+    <ClInclude Include="RarEntrySelectorDialog.h" />
+    <ClInclude Include="OSD.h">
+      <Filter>Main View</Filter>
+    </ClInclude>
+    <ClInclude Include="WicUtils.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="PPageMouse.h">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClInclude>
+    <ClInclude Include="AddCommandDlg.h">
+      <Filter>Modal Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="MPCFolderPickerDialog.h">
+      <Filter>Modal Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="PPageToolBar.h">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClInclude>
+    <ClInclude Include="PPageToolBarLayout.h">
+      <Filter>Property Dialogs\Player Options\Pages</Filter>
+    </ClInclude>
+    <ClInclude Include="MemoryDCBuffer.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="CMPCThemeScrollBarRenderer.h">
+      <Filter>MPCTheme</Filter>
+    </ClInclude>
+    <ClInclude Include="DpiAwareResizableDialog.h">
+      <Filter>Modal Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="CMPCThemeModelessResizableDialog.h">
+      <Filter>MPCTheme</Filter>
+    </ClInclude>
+    <ClInclude Include="CMPCThemeProgressCtrl.h">
       <Filter>MPCTheme</Filter>
     </ClInclude>
   </ItemGroup>

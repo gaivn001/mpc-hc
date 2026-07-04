@@ -23,9 +23,9 @@ LIB_LIBSWRESAMPLE = $(OBJ_DIR)libswresample.a
 TARGET_LIB        = $(TARGET_LIB_DIR)/ffmpeg.lib
 ARSCRIPT          = $(OBJ_DIR)script.ar
 
-# Compiler and yasm flags
+# Compiler and nasm flags
 
-YASMFLAGS = -I. -I$(MAK_DIR)
+NASMFLAGS = -I. -I$(MAK_DIR)
 AVCODECFLAGS= -DBUILDING_avcodec
 AVFILTERFLAGS= -DBUILDING_avfilter
 AVUTILFLAGS= -DBUILDING_avutil
@@ -39,14 +39,14 @@ LIB=lib.exe
 
 ifeq ($(64BIT),yes)
 	CFLAGS     += -I ../thirdparty/64/include -DWIN64=1 
-	YASMFLAGS  += -f win32 -m amd64 -DWIN64=1 -DPIC 
+	NASMFLAGS  += -f win64 -DWIN64=1 -DPIC 
 else
 	CFLAGS     += -I ../thirdparty/32/include -Oy- -DWIN32=1 
-	YASMFLAGS  += -f win32 -m x86 -DWIN32=1 -DPREFIX 
+	NASMFLAGS  += -f win32 -DWIN32=1 -DPREFIX 
 endif
 
 #do after setting constants
-YASMFLAGS += -Pconfig.asm
+NASMFLAGS += -Pconfig.asm
 
 
 ifeq ($(DEBUG),yes)
@@ -87,8 +87,6 @@ SRCS_LC = \
 	libavcodec/allcodecs.c \
 	libavcodec/avcodec.c \
 	libavcodec/avdct.c \
-	libavcodec/avfft.c \
-	libavcodec/avpacket.c \
 	libavcodec/bitstream.c \
 	libavcodec/bitstream_filters.c \
 	libavcodec/bsf.c \
@@ -99,9 +97,6 @@ SRCS_LC = \
 	libavcodec/faandct.c \
 	libavcodec/faanidct.c \
 	libavcodec/fdctdsp.c \
-	libavcodec/fft_fixed_32.c \
-	libavcodec/fft_float.c \
-	libavcodec/fft_init_table.c \
 	libavcodec/file_open.c \
 	libavcodec/get_buffer.c \
 	libavcodec/idctdsp.c \
@@ -111,8 +106,8 @@ SRCS_LC = \
 	libavcodec/jni.c \
 	libavcodec/jrevdct.c \
 	libavcodec/mathtables.c \
-	libavcodec/null_bsf.c \
 	libavcodec/options.c \
+	libavcodec/packet.c \
 	libavcodec/parser.c \
 	libavcodec/parsers.c \
 	libavcodec/profiles.c \
@@ -120,12 +115,10 @@ SRCS_LC = \
 	libavcodec/pthread_frame.c \
 	libavcodec/pthread_slice.c \
 	libavcodec/raw.c \
-	libavcodec/rdft.c \
 	libavcodec/simple_idct.c \
 	libavcodec/utils.c \
 	libavcodec/x86/constants.c \
 	libavcodec/x86/fdctdsp_init.c \
-	libavcodec/x86/fft_init.c \
 	libavcodec/x86/idctdsp_init.c \
 
 SRCS_LF = \
@@ -199,11 +192,13 @@ SRCS_LU = \
 	libavutil/random_seed.c \
 	libavutil/rational.c \
 	libavutil/rc4.c \
+	libavutil/refstruct.c \
 	libavutil/reverse.c \
 	libavutil/ripemd.c \
 	libavutil/samplefmt.c \
 	libavutil/sha.c \
 	libavutil/sha512.c \
+	libavutil/side_data.c \
 	libavutil/slicethread.c \
 	libavutil/spherical.c \
 	libavutil/stereo3d.c \
@@ -211,6 +206,7 @@ SRCS_LU = \
 	libavutil/threadmessage.c \
 	libavutil/time.c \
 	libavutil/timecode.c \
+	libavutil/timestamp.c \
 	libavutil/tree.c \
 	libavutil/twofish.c \
 	libavutil/tx.c \
@@ -242,18 +238,16 @@ SRCS_LR = \
 	libswresample/x86/rematrix_init.c \
 	libswresample/x86/resample_init.c
 
-# Yasm objects
-SRCS_YASM_LC = \
+# Nasm objects
+SRCS_NASM_LC = \
 	libavcodec/x86/idctdsp.asm \
 	libavcodec/x86/fdct.asm \
-	libavcodec/x86/fft.asm \
 	libavcodec/x86/simple_idct.asm \
 	libavcodec/x86/simple_idct10.asm
 
+SRCS_NASM_LF = 
 
-SRCS_YASM_LF = 
-
-SRCS_YASM_LU = \
+SRCS_NASM_LU = \
 	libavutil/x86/cpuid.asm \
 	libavutil/x86/emms.asm \
 	libavutil/x86/fixed_dsp.asm \
@@ -262,34 +256,34 @@ SRCS_YASM_LU = \
 	libavutil/x86/lls.asm \
 	libavutil/x86/tx_float.asm
 
-SRCS_YASM_LR = \
+SRCS_NASM_LR = \
 	libswresample/x86/audio_convert.asm \
 	libswresample/x86/rematrix.asm \
 	libswresample/x86/resample.asm
 
 OBJS_LC = \
 	$(SRCS_LC:%.c=$(OBJ_DIR)%.o) \
-	$(SRCS_YASM_LC:%.asm=$(OBJ_DIR)%.o)
+	$(SRCS_NASM_LC:%.asm=$(OBJ_DIR)%.o)
 
 OBJS_LF = \
 	$(SRCS_LF:%.c=$(OBJ_DIR)%.o) \
-	$(SRCS_YASM_LF:%.asm=$(OBJ_DIR)%.o)
+	$(SRCS_NASM_LF:%.asm=$(OBJ_DIR)%.o)
 
 OBJS_LU = \
 	$(SRCS_LU:%.c=$(OBJ_DIR)%.o) \
-	$(SRCS_YASM_LU:%.asm=$(OBJ_DIR)%.o)
+	$(SRCS_NASM_LU:%.asm=$(OBJ_DIR)%.o)
 
 OBJS_LR = \
 	$(SRCS_LR:%.c=$(OBJ_DIR)%.o) \
-	$(SRCS_YASM_LR:%.asm=$(OBJ_DIR)%.o)
+	$(SRCS_NASM_LR:%.asm=$(OBJ_DIR)%.o)
 
 OBJS_LS = \
 	$(SRCS_LS:%.c=$(OBJ_DIR)%.o) \
-	$(SRCS_YASM_LS:%.asm=$(OBJ_DIR)%.o)
+	$(SRCS_NASM_LS:%.asm=$(OBJ_DIR)%.o)
 
 COMPILE = @$(CC) $(CFLAGS) $(OPTFLAGS) -c -Fo$@ $<
 LIBAR = @$(LIB) $(LIBFLAGS) -out:$@ $^
-YASMC = yasm $(YASMFLAGS) -I$(<D)/ -o $@ $<
+NASMC = nasm $(NASMFLAGS) -I$(<D)/ -o $@ $<
 
 VERSIONH=$(MAK_DIR)/libavutil/ffversion.h
 
@@ -315,7 +309,7 @@ $(OBJ_DIR)%.o: %.c
 
 $(OBJ_DIR)%.o: %.asm
 	@echo $<
-	$(YASMC)
+	$(NASMC)
 
 $(LIB_LIBAVCODEC): $(OBJS_LC)
 	@echo $@

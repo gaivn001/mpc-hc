@@ -4,14 +4,14 @@
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
 # O SA, 2021
-# ever_green, 2023
+# ever_green, 2026
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-19 23:27:04+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: ever_green, 2023\n"
+"Last-Translator: ever_green, 2026\n"
 "Language-Team: Japanese (https://app.transifex.com/mpchc/teams/106126/ja/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -105,7 +105,7 @@ msgstr "タイトルとメニュー(&M)"
 
 msgctxt "ID_VIEW_SEEKER"
 msgid "See&k Bar"
-msgstr "シーク バー(&K)"
+msgstr "シークバー(&K)"
 
 msgctxt "ID_VIEW_CONTROLS"
 msgid "&Controls"
@@ -125,11 +125,11 @@ msgstr "ステータス(&A)"
 
 msgctxt "ID_VIEW_SUBRESYNC"
 msgid "Su&bresync"
-msgstr "字幕の再同期(&B)"
+msgstr "字幕調整(&B)"
 
 msgctxt "ID_VIEW_PLAYLIST"
 msgid "Pla&ylist"
-msgstr "再生リスト(&Y)"
+msgstr "プレイリスト(&Y)"
 
 msgctxt "ID_VIEW_CAPTURE"
 msgid "Captu&re"
@@ -161,7 +161,7 @@ msgstr "全画面表示(&U)"
 
 msgctxt "POPUP"
 msgid "&Zoom"
-msgstr "拡大(&Z)"
+msgstr "ズーム(&Z)"
 
 msgctxt "ID_VIEW_ZOOM_25"
 msgid "&25%"
@@ -183,13 +183,9 @@ msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
 msgstr "自動調整(&F)"
 
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "自動調整 (超過のみ)(&L)"
-
 msgctxt "POPUP"
 msgid "R&enderer Settings"
-msgstr "レンダラの設定(&E)"
+msgstr "レンダラーの設定(&E)"
 
 msgctxt "ID_VIEW_TEARING_TEST"
 msgid "&Tearing Test"
@@ -221,7 +217,7 @@ msgstr "16 - 235(&1)"
 
 msgctxt "POPUP"
 msgid "&Presentation"
-msgstr "表示(&P)"
+msgstr "描画処理(&P)"
 
 msgctxt "ID_VIEW_D3DFULLSCREEN"
 msgid "D3D Fullscreen &Mode"
@@ -241,11 +237,11 @@ msgstr "強制的に 10-bit RGB 入力(&I)"
 
 msgctxt "ID_VIEW_FULLFLOATINGPOINTPROCESSING"
 msgid "&Full Floating Point Processing"
-msgstr "完全な浮動小数点演算をする(&F)"
+msgstr "完全浮動小数点処理(&F)"
 
 msgctxt "ID_VIEW_HALFFLOATINGPOINTPROCESSING"
 msgid "&Half Floating Point Processing"
-msgstr "半浮動小数点演算をする(&H)"
+msgstr "半精度浮動小数点処理(&H)"
 
 msgctxt "ID_VIEW_DISABLEDESKTOPCOMPOSITION"
 msgid "Disable desktop composition (&Aero)"
@@ -257,7 +253,7 @@ msgstr "フレーム時間補正を有効にする(&C)"
 
 msgctxt "POPUP"
 msgid "&Color Management"
-msgstr "色の管理(&C)"
+msgstr "カラー マネジメント(&C)"
 
 msgctxt "ID_VIEW_CM_ENABLE"
 msgid "&Enable"
@@ -285,7 +281,7 @@ msgstr "SDTV PAL(&P)"
 
 msgctxt "POPUP"
 msgid "Ambient &Light"
-msgstr "環境光(&L)"
+msgstr "アンビエント ライト(&L)"
 
 msgctxt "ID_VIEW_CM_AMBIENTLIGHT_BRIGHT"
 msgid "&Bright (2.2 Gamma)"
@@ -301,7 +297,7 @@ msgstr "暗い (ガンマ 2.4)(&A)"
 
 msgctxt "POPUP"
 msgid "&Rendering Intent"
-msgstr "レンダリングの目的(&R)"
+msgstr "レンダリング インテント(&R)"
 
 msgctxt "ID_VIEW_CM_INTENT_PERCEPTUAL"
 msgid "&Perceptual"
@@ -309,7 +305,7 @@ msgstr "知覚的(&P)"
 
 msgctxt "ID_VIEW_CM_INTENT_RELATIVECOLORIMETRIC"
 msgid "&Relative Colorimetric"
-msgstr "相対カラーメトリック(&R)"
+msgstr "相対的色域補正(&R)"
 
 msgctxt "ID_VIEW_CM_INTENT_SATURATION"
 msgid "&Saturation"
@@ -317,7 +313,7 @@ msgstr "彩度(&S)"
 
 msgctxt "ID_VIEW_CM_INTENT_ABSOLUTECOLORIMETRIC"
 msgid "&Absolute Colorimetric"
-msgstr "絶対カラーメトリック(&A)"
+msgstr "絶対的色域補正(&A)"
 
 msgctxt "POPUP"
 msgid "&VSync"
@@ -365,11 +361,11 @@ msgstr "リセット(&E)"
 
 msgctxt "ID_VIEW_RESET_DEFAULT"
 msgid "Reset to &default renderer settings"
-msgstr "既定のレンダラの設定にリセット(&D)"
+msgstr "既定の設定にリセット(&D)"
 
 msgctxt "ID_VIEW_RESET_OPTIMAL"
 msgid "Reset to &optimal renderer settings"
-msgstr "最適なレンダラの設定にリセット(&O)"
+msgstr "最適な設定にリセット(&O)"
 
 msgctxt "POPUP"
 msgid "Video &Frame"
@@ -389,7 +385,7 @@ msgstr "2 倍のサイズ(&D)"
 
 msgctxt "ID_VIEW_VF_STRETCH"
 msgid "&Stretch To Window"
-msgstr "ウィンドウの大きさに広げる(&S)"
+msgstr "ウィンドウに合わせて表示(&S)"
 
 msgctxt "ID_VIEW_VF_FROMINSIDE"
 msgid "Touch Window From &Inside"
@@ -397,11 +393,11 @@ msgstr "ウィンドウに内接させる(&I)"
 
 msgctxt "ID_VIEW_VF_ZOOM1"
 msgid "Zoom &1"
-msgstr "拡大 1(&1)"
+msgstr "ズーム 1(&1)"
 
 msgctxt "ID_VIEW_VF_ZOOM2"
 msgid "Zoom &2"
-msgstr "拡大 2(&2)"
+msgstr "ズーム 2(&2)"
 
 msgctxt "ID_VIEW_VF_FROMOUTSIDE"
 msgid "Touch Window From &Outside"
@@ -441,7 +437,7 @@ msgstr "正方形ピクセルを想定 (&SAR)"
 
 msgctxt "ID_VIEW_VF_COMPMONDESKARDIFF"
 msgid "&Correct Monitor/Desktop AR Diff"
-msgstr "モニタとデスクトップの縦横比の相違を補正(&C)"
+msgstr "モニターとデスクトップの比率差を補正(&C)"
 
 msgctxt "POPUP"
 msgid "P&nS Frame Adjust"
@@ -553,11 +549,11 @@ msgstr "コマ送り(&M)"
 
 msgctxt "POPUP"
 msgid "&Repeat"
-msgstr "連続再生(&R)"
+msgstr "リピート(&R)"
 
 msgctxt "ID_PLAY_REPEAT_FOREVER"
 msgid "F&orever"
-msgstr "無限(&O)"
+msgstr "常時(&O)"
 
 msgctxt "ID_PLAY_REPEAT_ONEFILE"
 msgid "&File"
@@ -565,7 +561,7 @@ msgstr "ファイル(&F)"
 
 msgctxt "ID_PLAY_REPEAT_WHOLEPLAYLIST"
 msgid "&Playlist"
-msgstr "再生リスト(&P)"
+msgstr "プレイリスト(&P)"
 
 msgctxt "ID_PLAY_REPEAT_AB"
 msgid "A-B (&Reset)"
@@ -615,6 +611,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
 msgstr "1.50 倍"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1.75 倍"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
 msgstr "2.00 倍"
@@ -635,6 +635,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
 msgstr "8.00 倍"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23.976 fps"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
 msgstr "24 fps"
@@ -642,6 +646,10 @@ msgstr "24 fps"
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
 msgstr "25 fps"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59.94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"
@@ -657,11 +665,11 @@ msgstr "再生速度 標準(&E)"
 
 msgctxt "ID_FILTERS"
 msgid "&Filters"
-msgstr "フィルタ(&F)"
+msgstr "フィルター(&F)"
 
 msgctxt "ID_SHADERS"
 msgid "S&haders"
-msgstr "シェーダ(&H)"
+msgstr "シェーダー(&H)"
 
 msgctxt "ID_AUDIOS"
 msgid "&Audio Track"
@@ -701,11 +709,11 @@ msgstr "何もしない(&T)"
 
 msgctxt "ID_AFTERPLAYBACK_PLAYNEXT"
 msgid "Play &next file in the folder"
-msgstr "フォルダ内を順次再生(&N)"
+msgstr "フォルダー内を順次再生(&N)"
 
 msgctxt "ID_AFTERPLAYBACK_MONITOROFF"
 msgid "Turn off the &monitor"
-msgstr "モニタの電源を切る(&M)"
+msgstr "モニターの電源を切る(&M)"
 
 msgctxt "ID_AFTERPLAYBACK_EXIT"
 msgid "&Exit"
@@ -793,7 +801,7 @@ msgstr "コマンド ライン スイッチ(&C)"
 
 msgctxt "ID_HELP_TOOLBARIMAGES"
 msgid "Download &Toolbar Images"
-msgstr "ツール バーの画像をダウンロード(&T)"
+msgstr "ツールバー画像をダウンロード(&T)"
 
 msgctxt "ID_HELP_DONATE"
 msgid "&Donate"

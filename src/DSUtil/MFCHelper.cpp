@@ -41,10 +41,10 @@ void SetCursor(HWND m_hWnd, UINT nID, LPCWSTR lpCursorName)
 	SetCursor(::GetDlgItem(m_hWnd, nID), lpCursorName);
 }
 
-void CorrectComboListWidth(CComboBox& ComboBox)
+int CorrectComboListWidth(CComboBox& ComboBox, bool dryRun /*= false*/)
 {
 	if (ComboBox.GetCount() <= 0)
-		return;
+		return CB_ERR;
 
 	CString    str;
 	CSize      sz;
@@ -76,14 +76,17 @@ void CorrectComboListWidth(CComboBox& ComboBox)
 
 	// Get the scrollbar width if it exists
 	int min_visible = ComboBox.GetMinVisible();
-	int scroll_width = (ComboBox.GetCount() > min_visible) ?
+	int scroll_width = (ComboBox.GetCount() > min_visible || (ComboBox.GetStyle() & CBS_DISABLENOSCROLL)) ?
 					   ::GetSystemMetrics(SM_CXVSCROLL) : 0;
 
 	// Adjust the width for the vertical scroll bar and the left and right border.
 	dx += scroll_width + 2*::GetSystemMetrics(SM_CXEDGE);
 
 	// Set the width of the list box so that every item is completely visible.
-	ComboBox.SetDroppedWidth(dx);
+    if (!dryRun) {
+        ComboBox.SetDroppedWidth(dx);
+    }
+    return dx; //the min width -- may be less than actual width
 }
 
 void CorrectCWndWidth(CWnd* pWnd)

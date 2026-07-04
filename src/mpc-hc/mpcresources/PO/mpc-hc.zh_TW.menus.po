@@ -3,14 +3,15 @@
 # This file is distributed under the same license as the MPC-HC package.
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
-# Peter Chen <petercpg@gmail.com>, 2022
+# Peter Chen <petercpg@gmail.com>, 2023
+# MP Wang, 2025
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-03 23:11:00+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Peter Chen <petercpg@gmail.com>, 2022\n"
+"Last-Translator: MP Wang, 2025\n"
 "Language-Team: Chinese (Taiwan) (https://app.transifex.com/mpchc/teams/106126/zh_TW/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -152,7 +153,7 @@ msgstr "簡潔(&C)"
 
 msgctxt "ID_VIEW_PRESETS_NORMAL"
 msgid "&Normal"
-msgstr "正常(&N)"
+msgstr "一般(&N)"
 
 msgctxt "ID_VIEW_FULLSCREEN"
 msgid "F&ull Screen"
@@ -181,10 +182,6 @@ msgstr "200% (&2)"
 msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
 msgstr "自動調整(&F)"
-
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "自動調整（僅限解析度過大時）(&L)"
 
 msgctxt "POPUP"
 msgid "R&enderer Settings"
@@ -380,7 +377,7 @@ msgstr "一半大小(&H)"
 
 msgctxt "ID_VIEW_VF_NORMAL"
 msgid "&Normal Size"
-msgstr "正常大小(&N)"
+msgstr "一般大小(&N)"
 
 msgctxt "ID_VIEW_VF_DOUBLE"
 msgid "&Double Size"
@@ -444,7 +441,7 @@ msgstr "修正顯示器/桌面的長寬比例差異(&C)"
 
 msgctxt "POPUP"
 msgid "P&nS Frame Adjust"
-msgstr ""
+msgstr "畫面縮放調整(&n)"
 
 msgctxt "ID_VIEW_INCSIZE"
 msgid "&Increase Size"
@@ -552,7 +549,7 @@ msgstr "單格步進(&R)"
 
 msgctxt "POPUP"
 msgid "&Repeat"
-msgstr "重複 (&R)"
+msgstr "重複播放 (&R)"
 
 msgctxt "ID_PLAY_REPEAT_FOREVER"
 msgid "F&orever"
@@ -614,6 +611,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
 msgstr "1.50 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1.75 x"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
 msgstr "2.00 x"
@@ -634,6 +635,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
 msgstr "8.00 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23.976 fps"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
 msgstr "24 fps"
@@ -641,6 +646,10 @@ msgstr "24 fps"
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
 msgstr "25 fps"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59.94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"

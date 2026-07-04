@@ -89,7 +89,7 @@ CComPropertySheet::~CComPropertySheet()
 {
 }
 
-int CComPropertySheet::AddPages(ISpecifyPropertyPages* pSPP, ULONG uIgnorePage /*= -1*/)
+int CComPropertySheet::AddPages(ISpecifyPropertyPages* pSPP, bool internalfilter /*= false*/, ULONG uIgnorePage /*= -1*/)
 {
     if (!pSPP) {
         return 0;
@@ -121,11 +121,15 @@ int CComPropertySheet::AddPages(ISpecifyPropertyPages* pSPP, ULONG uIgnorePage /
             hr = pSPP2->CreatePage(caGUID.pElems[i], &pPage);
         }
 
+        if (FAILED(hr) && internalfilter && !pPage && pPersist) {
+            hr = LoadExternalPropertyPage(pPersist, caGUID.pElems[i], &pPage);
+        }
+
         if (FAILED(hr) && !pPage) {
             hr = pPage.CoCreateInstance(caGUID.pElems[i]);
         }
 
-        if (FAILED(hr) && !pPage && pPersist) {
+        if (FAILED(hr) && !internalfilter && !pPage && pPersist) {
             hr = LoadExternalPropertyPage(pPersist, caGUID.pElems[i], &pPage);
         }
 
@@ -201,12 +205,15 @@ void CComPropertySheet::OnActivated(CPropertyPage* pPage)
 
     CRect r = CRect(CPoint(0, 0), bounds.Size());
     pTC->AdjustRect(TRUE, r);
+
+    CSize diff = r.Size() - tws;
+    MoveWindow(CRect(wr.TopLeft(), ws + diff));
+
     r.SetRect(twr.TopLeft(), twr.TopLeft() + r.Size());
     ScreenToClient(r);
     pTC->MoveWindow(r);
     pTC->ModifyStyle(TCS_MULTILINE, TCS_SINGLELINE);
-
-    CSize diff = r.Size() - tws;
+    pTC->GetWindowRect(twr);
 
     if (!bounds.IsRectEmpty()) {
         if (CWnd* pChild = pPage->GetWindow(GW_CHILD)) {
@@ -227,7 +234,6 @@ void CComPropertySheet::OnActivated(CPropertyPage* pPage)
         }
     }
 
-    MoveWindow(CRect(wr.TopLeft(), ws + diff));
 
     Invalidate();
 }

@@ -19,12 +19,26 @@ BEGIN_MESSAGE_MAP(CMPCThemeStatic, CStatic)
     ON_WM_NCPAINT()
     ON_WM_ENABLE()
     ON_WM_ERASEBKGND()
+    ON_REGISTERED_MESSAGE(WMU_RESIZESUPPORT, ResizeSupport)
 END_MESSAGE_MAP()
 
+//this message is sent by resizablelib
+//we prevent clipping for statics as they don't get redrawn correctly after erasing
+LRESULT CMPCThemeStatic::ResizeSupport(WPARAM wParam, LPARAM lParam) {
+    if (AppNeedsThemedControls()) {
+        if (wParam == RSZSUP_QUERYPROPERTIES) {
+            LPRESIZEPROPERTIES props = (LPRESIZEPROPERTIES)lParam;
+            props->bAskClipping = false;
+            props->bCachedLikesClipping = false;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
 
 void CMPCThemeStatic::OnPaint()
 {
-    if (AppNeedsThemedControls()) {
+    if (AppNeedsThemedControls() || isFileDialogChild) {
         CPaintDC dc(this);
 
         CString sTitle;
@@ -40,17 +54,21 @@ void CMPCThemeStatic::OnPaint()
         UINT style = GetStyle();
 
         if (!sTitle.IsEmpty()) {
+            bool canWrap = sTitle.Find(_T("\n")) != -1;
+
             CFont* font = GetFont();
             CFont* pOldFont = dc.SelectObject(font);
 
             UINT uFormat = 0;
             if (style & SS_LEFTNOWORDWRAP) {
-                uFormat |= DT_SINGLELINE;
+                if (!canWrap) {
+                    uFormat |= DT_SINGLELINE;
+                }
             } else {
                 uFormat |= DT_WORDBREAK;
             }
 
-            if (0 != (style & SS_CENTERIMAGE) && sTitle.Find(_T("\n")) == -1) {
+            if (0 != (style & SS_CENTERIMAGE) && !canWrap) {
                 //If the static control contains a single line of text, the text is centered vertically in the client area of the control. msdn
                 uFormat |= DT_SINGLELINE;
                 uFormat |= DT_VCENTER;
@@ -66,13 +84,26 @@ void CMPCThemeStatic::OnPaint()
                 uFormat |= DT_LEFT;
             }
 
+            UINT ellipsisStyle = (style & SS_ELLIPSISMASK);
+            if (ellipsisStyle == SS_PATHELLIPSIS) {
+                uFormat |= DT_PATH_ELLIPSIS;
+            } else if (ellipsisStyle == SS_ENDELLIPSIS) {
+                uFormat |= DT_END_ELLIPSIS;
+            } else if (ellipsisStyle == SS_WORDELLIPSIS) {
+                uFormat |= DT_WORD_ELLIPSIS;
+            }
+
+            if ((SendMessage(WM_QUERYUISTATE, 0, 0) & UISF_HIDEACCEL) != 0) {
+                uFormat |= DT_HIDEPREFIX;
+            }
+
             dc.SetBkColor(CMPCTheme::WindowBGColor);
             if (isDisabled) {
-                dc.SetTextColor(CMPCTheme::ButtonDisabledFGColor);
-                dc.DrawText(sTitle, -1, &rectItem, uFormat);
+                dc.SetTextColor(isFileDialogChild ? CMPCTheme::W10DarkThemeTitlebarInactiveFGColor : CMPCTheme::ButtonDisabledFGColor);
+                dc.DrawTextW(sTitle, -1, &rectItem, uFormat);
             } else {
-                dc.SetTextColor(CMPCTheme::TextFGColor);
-                dc.DrawText(sTitle, -1, &rectItem, uFormat);
+                dc.SetTextColor(isFileDialogChild ? CMPCTheme::W10DarkThemeFileDialogInjectedTextColor : CMPCTheme::TextFGColor);
+                dc.DrawTextW(sTitle, -1, &rectItem, uFormat);
             }
             dc.SelectObject(pOldFont);
             dc.SetBkColor(oldBkColor);
@@ -86,7 +117,7 @@ void CMPCThemeStatic::OnPaint()
 
 void CMPCThemeStatic::OnNcPaint()
 {
-    if (AppNeedsThemedControls()) {
+    if (AppNeedsThemedControls() || isFileDialogChild) {
         CDC* pDC = GetWindowDC();
 
         CRect rect;
@@ -112,7 +143,7 @@ void CMPCThemeStatic::OnNcPaint()
 
 void CMPCThemeStatic::OnEnable(BOOL bEnable)
 {
-    if (AppNeedsThemedControls()) {
+    if (AppNeedsThemedControls() || isFileDialogChild) {
         SetRedraw(FALSE);
         __super::OnEnable(bEnable);
         SetRedraw(TRUE);
@@ -132,7 +163,7 @@ void CMPCThemeStatic::OnEnable(BOOL bEnable)
 
 BOOL CMPCThemeStatic::OnEraseBkgnd(CDC* pDC)
 {
-    if (AppNeedsThemedControls()) {
+    if (AppNeedsThemedControls() || isFileDialogChild) {
         CRect r;
         GetClientRect(r);
         if (isFileDialogChild) {

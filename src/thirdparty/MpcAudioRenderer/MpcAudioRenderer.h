@@ -100,10 +100,13 @@ public:
 
 	bool m_bReleased             = false;
 	HANDLE m_hReleaseTimerHandle = nullptr;
+	ULONGLONG m_tcIdleTimerCreate = 0LL;
 
-	BOOL StartReleaseTimer();
+	void StartReleaseTimer();
 	void EndReleaseTimer();
 	void ReleaseDevice();
+
+	FILTER_STATE GetFilterState() { return m_filterState; }
 
 	DECLARE_IUNKNOWN
 
@@ -188,6 +191,8 @@ public:
 	STDMETHODIMP_(BOOL)           GetCrossFeed() override;
 	STDMETHODIMP                  SetDummyChannels(BOOL bValue) override;
 	STDMETHODIMP_(BOOL)           GetDummyChannels() override;
+	STDMETHODIMP                  SetPauseKeepActive(BOOL bValue) override;
+	STDMETHODIMP_(BOOL)           GetPauseKeepActive() override;
 
 	// CMpcAudioRenderer
 private:
@@ -206,8 +211,11 @@ private:
 	void SetBalanceMask(const DWORD output_layout);
 	void ApplyVolumeBalance(BYTE* pData, UINT32 size);
 
+	REFERENCE_TIME m_rtNextFilteredSampleTime = INVALID_TIME;
+	REFERENCE_TIME m_rtFilteredSampleTimeOffset = 0;
 	CAudioFilter m_AudioFilter;
 	HRESULT SetupAudioFilter();
+	void FlushAudioFilter();
 
 	CDitherInt16 m_DitherInt16;
 
@@ -224,9 +232,11 @@ private:
 	bool IsFormatChanged(const WAVEFORMATEX *pWaveFormatEx, const WAVEFORMATEX *pNewWaveFormatEx);
 	bool CopyWaveFormat(const WAVEFORMATEX *pSrcWaveFormatEx, WAVEFORMATEX **ppDestWaveFormatEx);
 
-	BOOL    IsBitstream(const WAVEFORMATEX *pWaveFormatEx);
+	bool    IsBitstream(const WAVEFORMATEX *pWaveFormatEx) const;
+	bool    CreateSupportedFormatList();
 	HRESULT SelectFormat(const WAVEFORMATEX* pwfx, WAVEFORMATEXTENSIBLE& wfex);
-	void    CreateFormat(WAVEFORMATEXTENSIBLE& wfex, WORD wBitsPerSample, WORD nChannels, DWORD dwChannelMask, DWORD nSamplesPerSec, WORD wValidBitsPerSample = 0);
+	void    CreateFormat(WAVEFORMATEXTENSIBLE& wfex,
+						 WORD wBitsPerSample, WORD nChannels, DWORD dwChannelMask, DWORD nSamplesPerSec, WORD wValidBitsPerSample = 0) const;
 
 	HRESULT StartAudioClient();
 
@@ -236,6 +246,7 @@ private:
 	HRESULT RenderWasapiBuffer();
 	void    CheckBufferStatus();
 	void    WasapiFlush();
+	void    FillPauseWhiteNoise(BYTE* pData, UINT32 nBytes);
 
 	// WASAPI variables
 	HMODULE            m_hAvrtLib;
@@ -253,6 +264,7 @@ private:
 	UINT32             m_nFramesInBuffer;
 	size_t             m_nMaxWasapiQueueSize;
 	bool               m_bIsAudioClientStarted;
+	bool               m_bPendingAudioClientChange;
 	BOOL               m_bIsBitstream;
 	BITSTREAM_MODE     m_BitstreamMode;
 	BOOL               m_bUseBitExactOutput;
@@ -261,6 +273,8 @@ private:
 	BOOL               m_bReleaseDeviceIdle;
 	BOOL               m_bUseCrossFeed;
 	BOOL               m_bDummyChannels;
+	BOOL               m_bPauseKeepActive;
+	uint32_t           m_nWhiteNoiseSeed;
 	FILTER_STATE       m_filterState;
 
 	CComPtr<IMMDeviceEnumerator> m_pMMDeviceEnumerator;
@@ -299,7 +313,8 @@ private:
 	std::vector<WORD>   m_nChannelsList;
 	std::vector<DWORD>  m_dwChannelMaskList;
 
-	BOOL                m_bReal32bitSupport;
+	bool                m_bReal32bitSupport;
+	bool                m_bReal32bitSupportChecked;
 
 	struct AudioParams {
 		WORD  wBitsPerSample;
@@ -326,6 +341,14 @@ private:
 	AudioFormats m_input_params, m_output_params;
 
 	void WasapiQueueAdd(std::unique_ptr<CPacket>& p);
+
+	bool IsExclusiveMode() const {
+		return m_DeviceModeCurrent == MODE_WASAPI_EXCLUSIVE || m_bIsBitstream;
+	}
+
+	bool IsExclusive(const WAVEFORMATEX* pWaveFormatEx) const {
+		return m_DeviceModeCurrent == MODE_WASAPI_EXCLUSIVE || IsBitstream(pWaveFormatEx);
+	}
 };
 
 class CMpcAudioRendererInputPin final

@@ -36,6 +36,7 @@
 #include <afxsock.h>
 #include "CMPCTheme.h"
 
+
 class FilterOverride;
 
 // flags for CAppSettings::nCS
@@ -94,7 +95,8 @@ enum : UINT64 {
     CLSW_CONFIGLAVVIDEO = CLSW_CONFIGLAVAUDIO << 1,
     CLSW_MUTE = CLSW_CONFIGLAVVIDEO << 1,
     CLSW_VOLUME = CLSW_MUTE << 1,
-    CLSW_UNRECOGNIZEDSWITCH = CLSW_VOLUME << 1, // 46
+    CLSW_THUMBNAILS = CLSW_VOLUME << 1,
+    CLSW_UNRECOGNIZEDSWITCH = CLSW_THUMBNAILS << 1, // 47
 };
 
 enum MpcCaptionState {
@@ -107,7 +109,6 @@ enum MpcCaptionState {
 
 enum {
     VIDRNDT_DS_DEFAULT        = 0,
-    VIDRNDT_DS_OLDRENDERER    = 1,
     VIDRNDT_DS_OVERLAYMIXER   = 2,
     VIDRNDT_DS_VMR9WINDOWED   = 4,
     VIDRNDT_DS_VMR9RENDERLESS = 6,
@@ -148,8 +149,8 @@ enum MCE_RAW_INPUT {
 
 #define AUDRNDT_NULL_COMP       _T("Null Audio Renderer (Any)")
 #define AUDRNDT_NULL_UNCOMP     _T("Null Audio Renderer (Uncompressed)")
-#define AUDRNDT_INTERNAL        _T("Internal Audio Renderer")
-#define AUDRNDT_SANEAR          _T("SaneAR Audio Renderer")
+#define AUDRNDT_INTERNAL        _T("Internal Audio Renderer") // Use this as device name for SaneAR
+#define AUDRNDT_SANEAR          _T("SaneAR Audio Renderer") // This only as title
 #define AUDRNDT_MPC             L"MPC Audio Renderer"
 
 
@@ -158,6 +159,12 @@ enum MCE_RAW_INPUT {
 #define DEFAULT_JUMPDISTANCE_2  5000
 #define DEFAULT_JUMPDISTANCE_3  20000
 
+#define MIN_AUTOFIT_SCALE_FACTOR 25
+#define MAX_AUTOFIT_SCALE_FACTOR 100
+#define DEF_MIN_AUTOFIT_SCALE_FACTOR 40
+#define DEF_MAX_AUTOFIT_SCALE_FACTOR 80
+
+#define NO_FIXED_POSITION CPoint(INT_MIN, INT_MIN)
 
 enum dvstype {
     DVS_HALF,
@@ -260,16 +267,16 @@ struct AutoChangeMode {
 struct AutoChangeFullscreenMode {
     bool                        bEnabled = false;
     std::vector<AutoChangeMode> modes;
-    bool                        bApplyDefaultModeAtFSExit = true;
+    bool                        bApplyDefaultModeAtFSExit = false;
     bool                        bRestoreResAfterProgExit = true;
     unsigned                    uDelay = 0u;
 };
 
+#define ACCEL_LIST_SIZE 203
+
 struct wmcmd_base : public ACCEL {
     BYTE mouse;
-    BYTE mouseFS;
     BYTE mouseVirt;
-    BYTE mouseFSVirt;
     DWORD dwname;
     UINT appcmd;
 
@@ -302,18 +309,14 @@ struct wmcmd_base : public ACCEL {
         0, 0, 0
     })
     , mouse(NONE)
-    , mouseFS(NONE)
     , mouseVirt(0)
-    , mouseFSVirt(0)
     , dwname(0)
     , appcmd(0) {}
 
-    constexpr wmcmd_base(WORD _cmd, WORD _key, BYTE _fVirt, DWORD _dwname, UINT _appcmd = 0, BYTE _mouse = NONE, BYTE _mouseFS = NONE, BYTE _mouseVirt = 0, BYTE _mouseFSVirt = 0)
+    constexpr wmcmd_base(WORD _cmd, WORD _key, BYTE _fVirt, DWORD _dwname, UINT _appcmd = 0, BYTE _mouse = NONE, BYTE _mouseVirt = 0)
         : ACCEL{ _fVirt, _key, _cmd }
         , mouse(_mouse)
-        , mouseFS(_mouseFS)
         , mouseVirt(_mouseVirt)
-        , mouseFSVirt(_mouseFSVirt)
         , dwname(_dwname)
         , appcmd(_appcmd) {}
 
@@ -355,8 +358,6 @@ public:
         appcmd = default_cmd->appcmd;
         mouse = default_cmd->mouse;
         mouseVirt = default_cmd->mouseVirt;
-        mouseFS = default_cmd->mouseFS;
-        mouseFSVirt = default_cmd->mouseFSVirt;
         rmcmd.Empty();
         rmrepcnt = 5;
     }
@@ -367,8 +368,6 @@ public:
                appcmd != default_cmd->appcmd ||
                mouse != default_cmd->mouse ||
                mouseVirt != default_cmd->mouseVirt ||
-               mouseFS != default_cmd->mouseFS ||
-               mouseFSVirt != default_cmd->mouseFSVirt ||
                !rmcmd.IsEmpty() ||
                rmrepcnt != 5;
     }
@@ -413,28 +412,20 @@ public:
     CWinLircClient();
 };
 
-class CUIceClient : public CRemoteCtrlClient
-{
-protected:
-    virtual void OnCommand(CStringA str);
-
-public:
-    CUIceClient();
-};
-
-#define APPSETTINGS_VERSION 8
+#define APPSETTINGS_VERSION 9
 
 struct DVD_POSITION {
-    ULONGLONG           llDVDGuid;
-    ULONG               lTitle;
-    DVD_HMSF_TIMECODE   timecode;
+    ULONGLONG           llDVDGuid = 0;
+    ULONG               lTitle    = 0;
+    DVD_HMSF_TIMECODE   timecode  = { 0 };
 };
 
 struct ABRepeat {
-    ABRepeat() : positionA(0), positionB(0), dvdTitle(-1) {}
+    ABRepeat() : positionA(0), positionB(0), dvdTitle(-1), tcLastRepeat(0ULL) {}
     operator bool() const { return positionA || positionB; };
     REFERENCE_TIME positionA, positionB;
     ULONG dvdTitle; //whatever title they saved last will be the only one we remember
+    ULONGLONG tcLastRepeat;
 };
 
 class RecentFileEntry {
@@ -506,6 +497,8 @@ class CAppSettings
         LPCTSTR m_section;
         REFERENCE_TIME persistedFilePosition = 0;
         CString current_rfe_hash;
+        int rfe_last_added = 0;
+        int listModifySequence = 0;
 
         int GetSize() {
             return (int)rfe_array.GetCount();
@@ -516,7 +509,7 @@ class CAppSettings
             return rfe_array[nIndex];
         }
 
-        void Remove(size_t nIndex);
+        //void Remove(size_t nIndex);
         void Add(LPCTSTR fn);
         void Add(LPCTSTR fn, ULONGLONG llDVDGuid);
         void Add(RecentFileEntry r, bool current_open = false);
@@ -547,12 +540,14 @@ class CAppSettings
         bool LoadMediaHistoryEntry(CStringW hash, RecentFileEntry& r);
         void MigrateLegacyHistory();
         void SetSize(size_t nSize);
+        void RemoveAll();
     };
 
 public:
     // cmdline params
     UINT64 nCLSwitches;
     CAtlList<CString>   slFiles, slDubs, slSubs, slFilters;
+    static std::map<DWORD, const wmcmd_base*> CommandIDToWMCMD;
 
     // Initial position (used by command line flags)
     REFERENCE_TIME      rtShift;
@@ -563,6 +558,7 @@ public:
     DVD_HMSF_TIMECODE   DVDPosition;
 
     CSize sizeFixedWindow;
+    CPoint fixedWindowPosition;
     bool HasFixedWindowSize() const {
         return sizeFixedWindow.cx > 0 || sizeFixedWindow.cy > 0;
     }
@@ -581,6 +577,10 @@ public:
     bool            fAllowMultipleInst;
     bool            fTrayIcon;
     bool            fShowOSD;
+    bool            fShowCurrentTimeInOSD;
+    int             nOSDTransparency;
+    int             nOSDBorder;
+
     bool            fLimitWindowProportions;
     bool            fSnapToDesktopEdges;
     bool            fHideCDROMsSubMenu;
@@ -595,6 +595,8 @@ public:
     bool            fRememberFilePos;
     int             iRememberPosForLongerThan;
     bool            bRememberPosForAudioFiles;
+    bool            bRememberExternalPlaylistPos;
+    bool            bRememberTrackSelection;
     bool            bRememberPlaylistItems;
     bool            fRememberWindowPos;
     CRect           rcLastWindowPos;
@@ -613,10 +615,48 @@ public:
     bool            fWinLirc;
     CString         strWinLircAddr;
     CWinLircClient  WinLircClient;
-    bool            fUIce;
-    CString         strUIceAddr;
-    CUIceClient     UIceClient;
     bool            fGlobalMedia;
+
+    // Mouse
+    UINT			nMouseLeftClick;
+    bool			bMouseLeftClickOpenRecent;
+    UINT			nMouseLeftDblClick;
+    bool			bMouseEasyMove;
+    UINT			nMouseRightClick;
+    struct MOUSE_ASSIGNMENT {
+        UINT normal;
+        UINT ctrl;
+        UINT shift;
+        UINT rbtn;
+    };
+    MOUSE_ASSIGNMENT MouseMiddleClick;
+    MOUSE_ASSIGNMENT MouseX1Click;
+    MOUSE_ASSIGNMENT MouseX2Click;
+    MOUSE_ASSIGNMENT MouseWheelUp;
+    MOUSE_ASSIGNMENT MouseWheelDown;
+    MOUSE_ASSIGNMENT MouseWheelLeft;
+    MOUSE_ASSIGNMENT MouseWheelRight;
+
+    // Toolbar
+    UINT            nToolbarAction1;
+    UINT            nToolbarAction2;
+    UINT            nToolbarAction3;
+    UINT            nToolbarAction4;
+    UINT            nToolbarRightAction1;
+    UINT            nToolbarRightAction2;
+    UINT            nToolbarRightAction3;
+    UINT            nToolbarRightAction4;
+
+    enum TOOLBAR_TYPE {
+        INTERNAL_TOOLBAR = 0,
+        EXTERNAL_TOOLBAR_NO_16,
+        EXTERNAL_TOOLBAR_WITH_16,
+        INVALID_TOOLBAR = 0xFFFFFFFF
+    };
+
+    TOOLBAR_TYPE nToolbarType;
+    CStringW strToolbarName;
+    int nToolbarAlignment;
 
     // Logo
     int             nLogoId;
@@ -648,7 +688,8 @@ public:
     } eLoopMode;
 
     bool            fRememberZoomLevel;
-    int             nAutoFitFactor;
+    int             nAutoFitFactorMin;
+    int             nAutoFitFactorMax;
     int             iZoomLevel;
     CStringW        strAudiosLanguageOrder;
     CStringW        strSubtitlesLanguageOrder;
@@ -740,7 +781,7 @@ public:
     UINT            nAudioMaxNormFactor;
     bool            fAudioNormalizeRecover;
     UINT            nAudioBoost;
-    bool            fDownSampleTo441;
+    bool            bAudioBoostWarned;
     bool            fAudioTimeShift;
     int             iAudioTimeShift;
     bool            fCustomChannelMapping;
@@ -801,7 +842,6 @@ public:
     bool            bFastSeek;
     enum { FASTSEEK_LATEST_KEYFRAME, FASTSEEK_NEAREST_KEYFRAME } eFastSeekMethod;
     bool            fShowChapters;
-    bool            bNotifySkype;
     bool            fPreventMinimize;
     bool            bUseEnhancedTaskBar;
     bool            fLCDSupport;
@@ -826,12 +866,14 @@ public:
     // View
     MpcCaptionState eCaptionMenuMode;
     bool            fHideNavigation;
+    bool            bHideCaptureSettings;
     UINT            nCS; // Control state for toolbars
     // Language
     LANGID          language;
     // Subtitles menu
     bool            fEnableSubtitles;
-    bool            fUseDefaultSubtitlesStyle;
+    bool            bSubtitleOverrideDefaultStyle;
+    bool            bSubtitleOverrideAllStyles;
     // Video Frame
     int             iDefaultVideoSize;
     bool            fKeepAspectRatio;
@@ -884,8 +926,7 @@ public:
     bool            bEnableCoverArt;
     int             nCoverArtSizeLimit;
 
-    bool            bEnableLogging;
-    bool            bUseLegacyToolbar;
+    int             DebugLogMask;
 
     bool            IsD3DFullscreen() const;
     CString         SelectedAudioRenderer() const;
@@ -904,7 +945,7 @@ public:
         INTERNAL,
         VS_FILTER,
         XY_SUB_FILTER,
-        ASS_FILTER,
+        RESERVED, // unused
         NONE,
     };
 
@@ -941,6 +982,7 @@ public:
     bool bShowFPSInStatusbar;
     bool bShowABMarksInStatusbar;
     bool bShowVideoInfoInStatusbar;
+    bool bShowAudioFormatInStatusbar;
 
     bool bAddLangCodeWhenSaveSubtitles;
     bool bUseTitleInRecentFileList;
@@ -949,10 +991,13 @@ public:
     bool bUseAutomaticCaptions;
     bool bUseFreeType;
     bool bUseMediainfoLoadFileDuration;
+    bool bPauseWhileDraggingSeekbar;
     CStringA strOpenTypeLangHint;
 
     CStringW lastQuickOpenPath;
-    CStringW lastSaveImagePath;
+    CStringW lastFileSaveCopyPath;
+    CStringW lastFileOpenDirPath;
+    CStringW externalPlayListPath;
 
     int iRedirectOpenToAppendThreshold;
     bool bFullscreenSeparateControls;
@@ -961,6 +1006,8 @@ public:
     int iMouseLeftUpDelay;
 
     bool bCaptureDeinterlace;
+    bool bConfirmFileDelete;
+    bool bShowVolumePercentage;
 
 private:
     struct FilterKey {
@@ -1005,13 +1052,23 @@ public:
     CAppSettings& operator = (const CAppSettings&) = delete;
 
     void            SaveSettings(bool write_full_history = false);
+    void            ClearRecentFiles();
+    static void     PurgeMediaHistory(size_t maxsize = 0);
+    static void     PurgePlaylistHistory(size_t maxsize = 0);
+    static std::multimap<CStringW, CStringW> LoadHistoryHashes(CStringW section, CStringW dateField);
+    static void     PurgeExpiredHash(CStringW section, CStringW hash);
     void            LoadSettings();
     void            SaveExternalFilters() {
         if (bInitialized) {
             SaveExternalFilters(m_filters);
         }
     };
+    void            MigrateSettings();
     void            UpdateSettings();
+
+    void SavePlayListPosition(CStringW playlistPath, UINT position);
+
+    UINT GetSavedPlayListPosition(CStringW playlistPath);
 
     void            SetAsUninitialized() {
         bInitialized = false;

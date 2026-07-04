@@ -64,6 +64,9 @@ Update_Status UpdateChecker::IsUpdateAvailable(const Version& currentVersion, bo
 
     try {
         CInternetSession internet;
+        internet.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+        internet.SetOption(INTERNET_OPTION_RECEIVE_TIMEOUT, 5000);
+        internet.SetOption(INTERNET_OPTION_SEND_TIMEOUT, 5000);
 
 #pragma warning(push)
 #pragma warning(disable: 4996)
@@ -266,8 +269,12 @@ static UINT RunCheckForUpdateThread(LPVOID pParam)
         if (!autoCheck || status == UPDATER_UPDATE_AVAILABLE) {
             UpdateCheckerDlg dlg(status, updateChecker.GetLatestVersion());
 
-            if (dlg.DoModal() == IDC_UPDATE_IGNORE_BUTTON) {
-                updateChecker.IgnoreLatestVersion();
+            try {
+                if (dlg.DoModal() == IDC_UPDATE_IGNORE_BUTTON) {
+                    updateChecker.IgnoreLatestVersion();
+                }
+            } catch (...) {
+                AfxGetAppSettings().nUpdaterAutoCheck = AUTOUPDATE_DISABLE;
             }
         }
     }

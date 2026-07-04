@@ -46,9 +46,12 @@
 #define IDS_RS_FILEPOS                      _T("RememberFilePos")
 #define IDS_RS_FILEPOSLONGER                _T("RememberPosForLongerThan")
 #define IDS_RS_FILEPOSAUDIO                 _T("RememberPosForAudioFiles")
+#define IDS_RS_FILEPOS_PLAYLIST             _T("RememberExternalPlaylistPos")
+#define IDS_RS_FILEPOS_TRACK_SELECTION      _T("RememberTrackSelection")
 #define IDS_RS_LASTFULLSCREEN               _T("LastFullScreen")
 #define IDS_RS_EVR_BUFFERS                  _T("EVRBuffers")
 #define IDS_RS_SHOWOSD                      _T("ShowOSD")
+#define IDS_RS_SHOW_CURRENT_TIME_OSD        _T("ShowCurrentTimeInOSD")
 #define IDS_RS_LANGUAGE                     _T("InterfaceLanguage")
 #define IDS_RS_GLOBALMEDIA                  _T("UseGlobalMedia")
 #define IDS_RS_DXVAFILTERS                  _T("DXVAFilters")
@@ -78,13 +81,26 @@
 #define IDS_RS_FULLSCREEN_DELAY             _T("FullscreenDelay")
 #define IDS_RS_VERTICALALIGNVIDEO          _T("VerticalAlignVideo")
 #define IDS_RS_SUBTITLEPATHS                _T("SubtitlePaths")
-#define IDS_RS_USEDEFAULTSUBTITLESSTYLE     _T("UseDefaultsubtitlesStyle")
+#define IDS_RS_OVERRIDE_DEFAULT_STYLE       _T("OverrideDefaultStyle")
+#define IDS_RS_OVERRIDE_ALL_STYLES          _T("OverrideAllStyles")
 #define IDS_RS_THUMBWIDTH                   _T("ThumbWidth")
 #define IDS_RS_SUBSAVEEXTERNALSTYLEFILE     _T("SubSaveExternalStyleFile")
 #define IDS_RS_D3DFULLSCREEN                _T("D3DFullScreen")
 //#define IDS_RS_MONITOR_AUTOREFRESHRATE      _T("MonitorAutoRefreshRate")
 #define IDS_RS_SPEEDSTEP                    _T("SpeedStep")
 #define IDS_RS_DEFAULTTOOLBARSIZE           _T("DefaultToolbarSize")
+#define IDS_R_PLAYERTOOLBAR                 L"Toolbars\\PlayerToolBar"
+#define IDS_RS_TOOLBARACTION1                L"ToolbarAction1"
+#define IDS_RS_TOOLBARACTION2                L"ToolbarAction2"
+#define IDS_RS_TOOLBARACTION3                L"ToolbarAction3"
+#define IDS_RS_TOOLBARACTION4                L"ToolbarAction4"
+#define IDS_RS_TOOLBARRIGHTACTION1           L"ToolbarRightAction1"
+#define IDS_RS_TOOLBARRIGHTACTION2           L"ToolbarRightAction2"
+#define IDS_RS_TOOLBARRIGHTACTION3           L"ToolbarRightAction3"
+#define IDS_RS_TOOLBARRIGHTACTION4           L"ToolbarRightAction4"
+#define IDS_RS_TOOLBAR_TYPE                  L"ToolbarType"
+#define IDS_RS_TOOLBAR_NAME                  L"ToolbarName"
+#define IDS_RS_TOOLBAR_ALIGNMENT             L"ToolbarAlignment"
 #define IDS_RS_SAVEIMAGE_POSITION           _T("SaveImagePosition")
 #define IDS_RS_SAVEIMAGE_CURRENTTIME        _T("SaveImageCurrentTime")
 #define IDS_RS_ALLOW_INACCURATE_FASTSEEK    _T("AllowInaccurateFastseek")
@@ -94,6 +110,7 @@
 #define IDS_RS_SHOW_LANG_STATUSBAR          _T("ShowLangInStatusbar")
 #define IDS_RS_SHOW_FPS_STATUSBAR           _T("ShowFPSInStatusbar")
 #define IDS_RS_SHOW_VIDEOINFO_STATUSBAR     _T("ShowVideoInfoInStatusbar")
+#define IDS_RS_SHOW_AUDIOFORMAT_STATUSBAR   _T("ShowAudioFormatInStatusbar")
 #define IDS_RS_ADD_LANGCODE_WHEN_SAVE_SUBTITLES _T("AddLanguageCodeWhenSaveSubtitles")
 #define IDS_RS_USE_TITLE_IN_RECENT_FILE_LIST    _T("UseTitleInRecentFileList")
 #define IDS_RS_YDL_SUBS_PREFERENCE          _T("YDLSubsPreference")
@@ -111,6 +128,10 @@
 #define IDS_RS_USE_FREETYPE                 _T("UseFreetype")
 #define IDS_RS_USE_MEDIAINFO_LOAD_FILE_DURATION _T("UseMediainfoLoadFileDuration")
 #define IDS_RS_CAPTURE_DEINTERLACE          _T("CaptureDeinterlace")
+#define IDS_RS_PAUSE_WHILE_DRAGGING_SEEKBAR _T("PauseWhileDraggingSeekbar")
+#define IDS_RS_CONFIRM_FILE_DELETE          _T("ConfirmFileDelete")
+#define IDS_RS_LIBASS_FOR_SRT               _T("UseLibassForSRT")
+#define IDS_RS_SHOW_VOLUME_PERCENTAGE       _T("ShowVolumePercentage")
 
 // Audio
 #define IDS_RS_VOLUME                       _T("Volume")
@@ -124,7 +145,7 @@
 #define IDS_RS_AUDIOMAXNORMFACTOR           _T("AudioMaxNormFactor")
 #define IDS_RS_AUDIONORMALIZERECOVER        _T("AudioNormalizeRecover")
 #define IDS_RS_AUDIOBOOST                   _T("AudioBoost")
-#define IDS_RS_DOWNSAMPLETO441              _T("DownSampleTo441")
+#define IDS_RS_AUDIOBOOSTWARNED             _T("AudioBoostWarned")
 #define IDS_RS_ENABLEAUDIOTIMESHIFT         _T("EnableAudioTimeShift")
 #define IDS_RS_AUDIOTIMESHIFT               _T("AudioTimeShift")
 #define IDS_RS_CUSTOMCHANNELMAPPING         _T("CustomChannelMapping")
@@ -156,6 +177,8 @@
 #define IDS_RS_ALWAYSONTOP                  _T("AlwaysOnTop")
 #define IDS_RS_AUTOZOOM                     _T("AutoZoom")
 #define IDS_RS_AUTOFITFACTOR                _T("AutoFitFactor")
+#define IDS_RS_AUTOFITFACTOR_MIN            _T("AutoFitFactorMin")
+#define IDS_RS_AUTOFITFACTOR_MAX            _T("AutoFitFactorMax")
 #define IDS_RS_AFTER_PLAYBACK               _T("AfterPlayback")
 #define IDS_RS_SPSTYLE                      _T("SPDefaultStyle")
 #define IDS_RS_SPOVERRIDEPLACEMENT          _T("SPOverridePlacement")
@@ -175,6 +198,7 @@
 #define IDS_RS_AUDIORENDERERTYPE            _T("AudioRendererType")
 #define IDS_RS_HIDECAPTIONMENU              _T("HideCaptionMenu")
 #define IDS_RS_HIDENAVIGATION               _T("HideNavigation")
+#define IDS_RS_HIDECAPTURESETTINGS          _T("HideCaptureSettings")
 #define IDS_RS_DEFAULTVIDEOFRAME            _T("DefaultVideoFrame")
 #define IDS_RS_REMEMBERWINDOWSIZE           _T("RememberWindowSize")
 #define IDS_RS_PANSCANZOOM                  _T("PanScanZoom")
@@ -192,8 +216,6 @@
 #define IDS_RS_WINLIRC                      _T("UseWinLirc")
 #define IDS_RS_TRAYICON                     _T("TrayIcon")
 #define IDS_RS_KEEPASPECTRATIO              _T("KeepAspectRatio")
-#define IDS_RS_UICEADDR                     _T("UICEAddr")
-#define IDS_RS_UICE                         _T("UseUICE")
 #define IDS_RS_JUMPDISTS                    _T("JumpDistS")
 #define IDS_RS_JUMPDISTM                    _T("JumpDistM")
 #define IDS_RS_JUMPDISTL                    _T("JumpDistL")
@@ -252,6 +274,8 @@
 #define IDS_RS_LAST_OPEN_DIR                _T("LastOpenDir")
 #define IDS_RS_ASSOCIATED_WITH_ICON         _T("AssociatedWithIcon")
 #define IDS_RS_ICON_LIB_VERSION             _T("IconLibVersion")
+#define IDS_RS_OSD_TRANSPARENCY             _T("OSDTransparency")
+#define IDS_RS_OSD_BORDER                   _T("OSDBorder")
 
 #define IDS_RS_HIDE_FULLSCREEN_CONTROLS        _T("HideFullscreenControls")
 #define IDS_RS_HIDE_FULLSCREEN_CONTROLS_POLICY _T("HideFullscreenControlsPolicy")
@@ -321,7 +345,6 @@
 #define IDS_RS_UPDATER_DELAY                _T("UpdaterDelay")
 #define IDS_RS_UPDATER_IGNORE_VERSION       _T("UpdaterIgnoreVersion")
 
-#define IDS_RS_NOTIFY_SKYPE                 _T("NotifySkype")
 #define IDS_RS_JPEG_QUALITY                 _T("JpegQuality")
 
 #define IDS_RS_GOTO_LAST_USED               _T("GoToLastUsed")
@@ -332,12 +355,10 @@
 #define IDS_RS_DLG_SUBTITLEDL_SORTCOLUMN    _T("SortColumn")
 #define IDS_RS_DLG_SUBTITLEDL_SORTORDER     _T("SortOrder")
 
-#define IDS_R_DLG_SUBTITLEUP                _T("Dialogs\\SubtitleUp")
-#define IDS_RS_DLG_SUBTITLEUP_COLWIDTH      _T("ColWidth")
-
 #define IDS_R_DLG_ORGANIZE_FAV              _T("Dialogs\\OrganizeFavorites")
 
 #define IDS_R_DLG_CMD_LINE_HELP             _T("Dialogs\\CmdLineHelp")
+#define IDS_R_DLG_RAR_ENTRY_SELECTOR        _T("Dialogs\\RarEntrySelector")
 
 #define IDS_R_SHADERS                       _T("Shaders")
 #define IDS_RS_SHADERS_EXTRA                _T("Extra")
@@ -354,8 +375,7 @@
 
 #define IDS_RS_COVER_ART                    _T("EnableCoverArt")
 #define IDS_RS_COVER_ART_SIZE_LIMIT         _T("CoverArtSizeLimit")
-#define IDS_RS_LOGGING                      _T("EnableLogging")
-#define IDS_RS_USE_LEGACY_TOOLBAR           _T("UseLegacyToolbar")
+#define IDS_RS_LOGGING                      _T("DebugLogMask")
 
 #define IDS_RS_SUBTITLE_RENDERER            _T("SubtitleRenderer")
 
@@ -380,4 +400,19 @@
 #define IDS_RS_ENABLE_CRASH_REPORTER        _T("EnableCrashReporter")
 
 #define IDS_LAST_QUICKOPEN_PATH             _T("LastQuickOpenPath")
-#define IDS_LAST_SAVEIMAGE_PATH             _T("LastSaveImagePath")
+#define IDS_LAST_FILESAVECOPY_PATH          _T("LastFileSaveCopyPath")
+#define IDS_LAST_FILEOPENDIR_PATH           _T("LastFileOpenDirPath")
+#define IDS_EXTERNAL_PLAYLIST_PATH          _T("ExternalPlayListPath")
+
+// Mouse
+#define IDS_R_MOUSE                         L"Mouse"
+#define IDS_RS_MOUSE_BTN_LEFT               L"ButtonLeft"
+#define IDS_RS_MOUSE_BTN_LEFT_DBLCLICK      L"ButtonLeftDblClick"
+#define IDS_RS_MOUSE_BTN_RIGHT              L"ButtonRight"
+#define IDS_RS_MOUSE_BTN_MIDDLE             L"ButtonMiddle"
+#define IDS_RS_MOUSE_BTN_X1                 L"ButtonX1"
+#define IDS_RS_MOUSE_BTN_X2                 L"ButtonX2"
+#define IDS_RS_MOUSE_WHEEL_UP               L"WheelUp"
+#define IDS_RS_MOUSE_WHEEL_DOWN             L"WheelDown"
+#define IDS_RS_MOUSE_WHEEL_LEFT             L"WheelLeft"
+#define IDS_RS_MOUSE_WHEEL_RIGHT            L"WheelRight"

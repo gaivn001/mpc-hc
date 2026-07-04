@@ -4,14 +4,15 @@
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
 # Zyz696 Paga, 2021
-# Felipefpl, 2023
+# Felipefpl, 2024
+# Fúlvio Alves <fga.fulvio@gmail.com>, 2025
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-19 23:27:04+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Felipefpl, 2023\n"
+"Last-Translator: Fúlvio Alves <fga.fulvio@gmail.com>, 2025\n"
 "Language-Team: Portuguese (Brazil) (https://app.transifex.com/mpchc/teams/106126/pt_BR/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -65,7 +66,7 @@ msgstr "Salvar &Imagem..."
 
 msgctxt "ID_FILE_SAVE_THUMBNAILS"
 msgid "Save &Thumbnails..."
-msgstr "Salvar &Thumbnails..."
+msgstr "Salvar Minia&turas..."
 
 msgctxt "POPUP"
 msgid "S&ubtitles"
@@ -105,7 +106,7 @@ msgstr "Menu&das&Legendas"
 
 msgctxt "ID_VIEW_SEEKER"
 msgid "See&k Bar"
-msgstr "Bar&ra de Procura"
+msgstr "Bar&ra de Busca"
 
 msgctxt "ID_VIEW_CONTROLS"
 msgid "&Controls"
@@ -141,7 +142,7 @@ msgstr "Na&vegação"
 
 msgctxt "POPUP"
 msgid "&Presets..."
-msgstr "&Pré-definidos..."
+msgstr "&Pré-definições..."
 
 msgctxt "ID_VIEW_PRESETS_MINIMAL"
 msgid "&Minimal"
@@ -182,10 +183,6 @@ msgstr "&200%"
 msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
 msgstr "Auto-&Ajustar"
-
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "Auto-Ajustar (&Só Maior)"
 
 msgctxt "POPUP"
 msgid "R&enderer Settings"
@@ -249,7 +246,7 @@ msgstr "&Processamento do Meio Ponto Flutuante"
 
 msgctxt "ID_VIEW_DISABLEDESKTOPCOMPOSITION"
 msgid "Disable desktop composition (&Aero)"
-msgstr "Desativar composição da área de trabalho (&Aero)"
+msgstr "Desativar Composição da Área de Trabalho (&Aero)"
 
 msgctxt "ID_VIEW_ENABLEFRAMETIMECORRECTION"
 msgid "Enable Frame Time &Correction"
@@ -305,11 +302,11 @@ msgstr "&Intenção da Renderização"
 
 msgctxt "ID_VIEW_CM_INTENT_PERCEPTUAL"
 msgid "&Perceptual"
-msgstr "&Perceptivo"
+msgstr "&Perceptiva"
 
 msgctxt "ID_VIEW_CM_INTENT_RELATIVECOLORIMETRIC"
 msgid "&Relative Colorimetric"
-msgstr "&Colorimétrico Relativo"
+msgstr "&Colorimétrica Relativa"
 
 msgctxt "ID_VIEW_CM_INTENT_SATURATION"
 msgid "&Saturation"
@@ -317,7 +314,7 @@ msgstr "&Saturação"
 
 msgctxt "ID_VIEW_CM_INTENT_ABSOLUTECOLORIMETRIC"
 msgid "&Absolute Colorimetric"
-msgstr "&Colorimétrico Absoluto"
+msgstr "&Colorimétrica Absoluta"
 
 msgctxt "POPUP"
 msgid "&VSync"
@@ -582,7 +579,7 @@ msgstr "A-B (Marcar &B)"
 
 msgctxt "POPUP"
 msgid "&Playback Rate"
-msgstr "&Taxa do Playback"
+msgstr "&Taxa de Reprodução"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_025"
 msgid "0.25 x"
@@ -616,6 +613,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
 msgstr "1,50 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1.75 x"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
 msgstr "2,00 x"
@@ -636,6 +637,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
 msgstr "8,00 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23.976 fps"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
 msgstr "24 fps"
@@ -643,6 +648,10 @@ msgstr "24 fps"
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
 msgstr "25 fps"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59.94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"
@@ -694,7 +703,7 @@ msgstr "&Mudo"
 
 msgctxt "POPUP"
 msgid "Af&ter Playback"
-msgstr "Ap&ós o Playback"
+msgstr "Ap&ós a Reprodução"
 
 msgctxt "ID_AFTERPLAYBACK_DONOTHING"
 msgid "Do no&thing"
@@ -722,7 +731,7 @@ msgstr "&Hibernar"
 
 msgctxt "ID_AFTERPLAYBACK_SHUTDOWN"
 msgid "Shut&down"
-msgstr "Desl&igamento"
+msgstr "Desl&igar"
 
 msgctxt "ID_AFTERPLAYBACK_LOGOFF"
 msgid "Log &Off"
@@ -746,7 +755,7 @@ msgstr "&Próximo"
 
 msgctxt "ID_NAVIGATE_GOTO"
 msgid "&Go To..."
-msgstr "&Ir Pra..."
+msgstr "&Ir Para..."
 
 msgctxt "ID_NAVIGATE_TITLEMENU"
 msgid "&Title Menu"

@@ -232,6 +232,20 @@ void CPGSSub::AllocSegment(size_t nSize)
     m_nSegSize = nSize;
 }
 
+HRESULT CPGSSub::GetPresentationSegmentTextureSize(REFERENCE_TIME rt, CSize& size) {
+    POSITION posPresentationSegment = FindPresentationSegment(rt);
+
+    if (posPresentationSegment) {
+        const auto& pPresentationSegment = m_pPresentationSegments.GetAt(posPresentationSegment);
+        if (pPresentationSegment->video_descriptor.nVideoWidth > 0) {
+            size.cx = pPresentationSegment->video_descriptor.nVideoWidth;
+            size.cy = pPresentationSegment->video_descriptor.nVideoHeight;
+            return S_OK;
+        }
+    }
+    return E_FAIL;
+}
+
 HRESULT CPGSSub::Render(SubPicDesc& spd, REFERENCE_TIME rt, RECT& bbox, bool bRemoveOldSegments)
 {
     CAutoLock cAutoLock(&m_csCritSec);
@@ -441,6 +455,15 @@ bool CPGSSub::ParseCompositionObject(CGolombBuffer* pGBuffer, const std::unique_
     pCompositionObject->m_forced_on_flag = !!(bTemp & 0x40);
     pCompositionObject->m_horizontal_position = pGBuffer->ReadShort();
     pCompositionObject->m_vertical_position = pGBuffer->ReadShort();
+
+    if (pCompositionObject->m_horizontal_position < 0) {
+        TRACE(_T("PGS - negative horizontal position.\n"));
+        pCompositionObject->m_horizontal_position = 0;
+    }
+    if (pCompositionObject->m_vertical_position < 0) {
+        TRACE(_T("PGS - negative vertical position.\n"));
+        pCompositionObject->m_vertical_position = 0;
+    }
 
     if (pCompositionObject->m_object_cropped_flag) {
         if (pGBuffer->RemainingSize() < 8) {

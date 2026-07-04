@@ -37,6 +37,9 @@
 #include <mvrInterfaces.h>
 #include <chrono>
 #include "date/date.h"
+#include "PPageExternalFilters.h"
+#include "../VideoRenderers/MPCVRAllocatorPresenter.h"
+std::map<DWORD, const wmcmd_base*> CAppSettings::CommandIDToWMCMD;
 
 #pragma warning(push)
 #pragma warning(disable: 4351) // new behavior: elements of array 'array' will be default initialized
@@ -53,6 +56,9 @@ CAppSettings::CAppSettings()
     , fAllowMultipleInst(false)
     , fTrayIcon(false)
     , fShowOSD(true)
+    , fShowCurrentTimeInOSD(false)
+    , nOSDTransparency(64)
+    , nOSDBorder(1)
     , fLimitWindowProportions(false)
     , fSnapToDesktopEdges(false)
     , fHideCDROMsSubMenu(false)
@@ -67,6 +73,8 @@ CAppSettings::CAppSettings()
     , fRememberFilePos(false)
     , iRememberPosForLongerThan(5)
     , bRememberPosForAudioFiles(true)
+    , bRememberExternalPlaylistPos(true)
+    , bRememberTrackSelection(true)
     , bRememberPlaylistItems(true)
     , fRememberWindowPos(false)
     , fRememberWindowSize(false)
@@ -77,8 +85,7 @@ CAppSettings::CAppSettings()
     , fAssociatedWithIcons(true)
     , hAccel(nullptr)
     , fWinLirc(false)
-    , fUIce(false)
-    , fGlobalMedia(false)
+    , fGlobalMedia(true)
     , nLogoId(-1)
     , fLogoExternal(false)
     , fLogoColorProfileEnabled(false)
@@ -96,16 +103,28 @@ CAppSettings::CAppSettings()
     , fLoopForever(false)
     , eLoopMode(LoopMode::PLAYLIST)
     , fRememberZoomLevel(true)
-    , nAutoFitFactor(75)
+    , nAutoFitFactorMin(75)
+    , nAutoFitFactorMax(75)
     , iZoomLevel(1)
     , fEnableWorkerThreadForOpening(true)
     , fReportFailedPins(true)
     , fAutoloadAudio(true)
     , fBlockVSFilter(true)
-    , bBlockRDP(false)
+    , bBlockRDP(true)
     , nVolumeStep(5)
     , nSpeedStep(0)
     , nDefaultToolbarSize(24)
+    , nToolbarAction1(0)
+    , nToolbarAction2(0)
+    , nToolbarAction3(0)
+    , nToolbarAction4(0)
+    , nToolbarRightAction1(0)
+    , nToolbarRightAction2(0)
+    , nToolbarRightAction3(0)
+    , nToolbarRightAction4(0)
+    , nToolbarType(INTERNAL_TOOLBAR)
+    , strToolbarName(L"")
+    , nToolbarAlignment(0)
     , eAfterPlayback(AfterPlayback::DO_NOTHING)
     , fUseDVDPath(false)
     , idMenuLang(0)
@@ -139,7 +158,7 @@ CAppSettings::CAppSettings()
     , nAudioMaxNormFactor(400)
     , fAudioNormalizeRecover(true)
     , nAudioBoost(0)
-    , fDownSampleTo441(false)
+    , bAudioBoostWarned(false)
     , fAudioTimeShift(false)
     , iAudioTimeShift(0)
     , fCustomChannelMapping(false)
@@ -173,7 +192,6 @@ CAppSettings::CAppSettings()
     , bFastSeek(true)
     , eFastSeekMethod(FASTSEEK_NEAREST_KEYFRAME)
     , fShowChapters(true)
-    , bNotifySkype(false)
     , fPreventMinimize(false)
     , bUseEnhancedTaskBar(true)
     , fLCDSupport(false)
@@ -192,10 +210,12 @@ CAppSettings::CAppSettings()
     , nUpdaterDelay(7)
     , eCaptionMenuMode(MODE_SHOWCAPTIONMENU)
     , fHideNavigation(false)
+    , bHideCaptureSettings(false)
     , nCS(CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR)
     , language(LANGID(-1))
     , fEnableSubtitles(true)
-    , fUseDefaultSubtitlesStyle(false)
+    , bSubtitleOverrideDefaultStyle(false)
+    , bSubtitleOverrideAllStyles(false)
     , iDefaultVideoSize(DVS_FROMINSIDE)
     , fKeepAspectRatio(true)
     , fCompMonDeskARDiff(false)
@@ -221,8 +241,7 @@ CAppSettings::CAppSettings()
     , nJpegQuality(90)
     , bEnableCoverArt(true)
     , nCoverArtSizeLimit(600)
-    , bEnableLogging(false)
-    , bUseLegacyToolbar(false)
+    , DebugLogMask(0)
     , iLAVGPUDevice(DWORD_MAX)
     , nCmdVolume(0)
     , eSubtitleRenderer(SubtitleRenderer::INTERNAL)
@@ -240,7 +259,8 @@ CAppSettings::CAppSettings()
     , bShowLangInStatusbar(false)
     , bShowFPSInStatusbar(false)
     , bShowABMarksInStatusbar(false)
-    , bShowVideoInfoInStatusbar(false)
+    , bShowVideoInfoInStatusbar(true)
+    , bShowAudioFormatInStatusbar(true)
 #if USE_LIBASS
     , bRenderSSAUsingLibass(false)
     , bRenderSRTUsingLibass(false)
@@ -255,15 +275,20 @@ CAppSettings::CAppSettings()
     , iReloadAfterLongPause(0)
     , bOpenRecPanelWhenOpeningDevice(true)
     , lastQuickOpenPath(L"")
-    , lastSaveImagePath(L"")
+    , lastFileSaveCopyPath(L"")
+    , lastFileOpenDirPath(L"")
+    , externalPlayListPath(L"")
     , iRedirectOpenToAppendThreshold(1000)
-    , bFullscreenSeparateControls(false)
+    , bFullscreenSeparateControls(true)
     , bAlwaysUseShortMenu(false)
     , iStillVideoDuration(10)
     , iMouseLeftUpDelay(0)
     , bUseFreeType(false)
     , bUseMediainfoLoadFileDuration(false)
     , bCaptureDeinterlace(false)
+    , bPauseWhileDraggingSeekbar(true)
+    , bConfirmFileDelete(true)
+    , bShowVolumePercentage(true)
 {
     // Internal source filter
 #if INTERNAL_SOURCEFILTER_AC3
@@ -335,6 +360,9 @@ CAppSettings::CAppSettings()
 #endif
 #if INTERNAL_SOURCEFILTER_WTV
     SrcFiltersKeys[SRC_WTV] = FilterKey(_T("SRC_WTV"), true);
+#endif
+#if INTERNAL_SOURCEFILTER_APE
+    SrcFiltersKeys[SRC_APE] = FilterKey(_T("SRC_APE"), true);
 #endif
 #if INTERNAL_SOURCEFILTER_CDDA
     SrcFiltersKeys[SRC_CDDA] = FilterKey(_T("SRC_CDDA"), true);
@@ -419,6 +447,9 @@ CAppSettings::CAppSettings()
 #if INTERNAL_DECODER_G729
     TraFiltersKeys[TRA_G729] = FilterKey(_T("TRA_G729"), true);
 #endif
+#if INTERNAL_DECODER_AC4
+    TraFiltersKeys[TRA_AC4] = FilterKey(_T("TRA_AC4"), true);
+#endif
 #if INTERNAL_DECODER_OTHERAUDIO
     TraFiltersKeys[TRA_OTHERAUDIO] = FilterKey(_T("TRA_OTHERAUDIO"), true);
 #endif
@@ -430,6 +461,9 @@ CAppSettings::CAppSettings()
 #endif
 #if INTERNAL_DECODER_HEVC
     TraFiltersKeys[TRA_HEVC] = FilterKey(_T("TRA_HEVC"), true);
+#endif
+#if INTERNAL_DECODER_VVC
+    TraFiltersKeys[TRA_VVC] = FilterKey(_T("TRA_VVC"), true);
 #endif
 #if INTERNAL_DECODER_AV1
     TraFiltersKeys[TRA_AV1] = FilterKey(_T("TRA_AV1"), true);
@@ -497,6 +531,9 @@ CAppSettings::CAppSettings()
 #if INTERNAL_DECODER_DNXHD
     TraFiltersKeys[TRA_DNXHD] = FilterKey(_T("TRA_DNXHD"), true);
 #endif
+#if INTERNAL_DECODER_CFHD
+    TraFiltersKeys[TRA_CFHD] = FilterKey(_T("TRA_CFHD"), true);
+#endif
 #if INTERNAL_DECODER_OTHERVIDEO
     TraFiltersKeys[TRA_OTHERVIDEO] = FilterKey(_T("TRA_OTHERVIDEO"), true);
 #endif
@@ -504,221 +541,245 @@ CAppSettings::CAppSettings()
     ZeroMemory(&DVDPosition, sizeof(DVDPosition));
 
     ENSURE(SUCCEEDED(SaneAudioRenderer::Factory::CreateSettings(&sanear)));
+
+    // Mouse
+    nMouseLeftClick = ID_PLAY_PLAYPAUSE;
+    nMouseLeftDblClick = ID_VIEW_FULLSCREEN;
+    nMouseRightClick = ID_MENU_PLAYER_SHORT;
+    MouseMiddleClick = { 0, 0, 0, 0 };
+    MouseX1Click = { ID_NAVIGATE_SKIPBACK, 0, 0, 0 };
+    MouseX2Click = { ID_NAVIGATE_SKIPFORWARD, 0, 0, 0 };
+    MouseWheelUp = { ID_VOLUME_UP, ID_PLAY_SEEKFORWARDLARGE, 0, ID_PLAY_SEEKFORWARDLARGE };
+    MouseWheelDown = { ID_VOLUME_DOWN, ID_PLAY_SEEKBACKWARDLARGE, 0, ID_PLAY_SEEKBACKWARDLARGE };
+    MouseWheelLeft = { 0, 0, 0, 0 };
+    MouseWheelRight = { 0, 0, 0, 0 };
+    bMouseLeftClickOpenRecent = false;
+    bMouseEasyMove = true;
+
 }
 #pragma warning(pop)
 
+/* Note: the mouse commands in this list are no longer being used. Mouse binding are now stored elsewhere.
+ * They are included for backwards compatibility.
+ */
 static constexpr wmcmd_base default_wmcmds[] = {
-    { ID_FILE_OPENQUICK,                  'Q', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_MPLAYERC_0 },
-    { ID_FILE_OPENMEDIA,                  'O', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_OPEN_FILE },
-    { ID_FILE_OPENDVDBD,                  'D', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_OPEN_DVD },
-    { ID_FILE_OPENDEVICE,                 'V', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_OPEN_DEVICE },
-    { ID_FILE_REOPEN,                     'E', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_REOPEN },
-    { ID_FILE_RECYCLE,              VK_DELETE, FVIRTKEY | FNOINVERT,                    IDS_FILE_RECYCLE },
+    { ID_FILE_OPENQUICK,                  'Q', FCONTROL,          IDS_MPLAYERC_0 },
+    { ID_FILE_OPENMEDIA,                  'O', FCONTROL,          IDS_AG_OPEN_FILE },
+    { ID_FILE_OPENDVDBD,                  'D', FCONTROL,          IDS_AG_OPEN_DVD },
+    { ID_FILE_OPENDEVICE,                 'V', FCONTROL,          IDS_AG_OPEN_DEVICE },
+    { ID_FILE_OPENDIRECTORY,                0, 0,                 IDS_AG_OPENDIRECTORY },
+    { ID_FILE_REOPEN,                     'E', FCONTROL,          IDS_AG_REOPEN },
+    { ID_FILE_RECYCLE,              VK_DELETE, 0,                 IDS_FILE_RECYCLE },
+    { ID_FILE_SAVE_COPY,                    0, 0,                 IDS_AG_SAVE_COPY },
+    { ID_FILE_SAVE_IMAGE,                 'I', FALT,              IDS_AG_SAVE_IMAGE },
+    { ID_FILE_SAVE_IMAGE_AUTO,          VK_F5, 0,                 IDS_MPLAYERC_6 },
+    { ID_FILE_SAVE_THUMBNAILS,              0, 0,                 IDS_FILE_SAVE_THUMBNAILS },
+    { ID_FILE_SUBTITLES_LOAD,             'L', FCONTROL,          IDS_AG_LOAD_SUBTITLES },
+    { ID_FILE_SUBTITLES_SAVE,             'S', FCONTROL,          IDS_AG_SAVE_SUBTITLES },
+    { ID_FILE_SUBTITLES_DOWNLOAD,         'D', 0,                 IDS_SUBTITLES_DOWNLOAD },
+    { ID_FILE_CLOSE_AND_RESTORE,          'C', FCONTROL,          IDS_AG_CLOSE },
+    { ID_FILE_PROPERTIES,              VK_F10, FSHIFT,            IDS_AG_PROPERTIES },
+    { ID_FILE_OPEN_LOCATION,           VK_F10, FCONTROL | FSHIFT, IDS_AG_OPEN_FILE_LOCATION },
+    { ID_FILE_EXIT,                       'X', FALT,              IDS_AG_EXIT },
+    { ID_PLAY_PLAYPAUSE,             VK_SPACE, 0,                 IDS_AG_PLAYPAUSE,   APPCOMMAND_MEDIA_PLAY_PAUSE, wmcmd::LUP },
+    { ID_PLAY_PLAY,                         0, 0,                 IDS_AG_PLAY,        APPCOMMAND_MEDIA_PLAY },
+    { ID_PLAY_PAUSE,                        0, 0,                 IDS_AG_PAUSE,       APPCOMMAND_MEDIA_PAUSE },
+    { ID_PLAY_STOP,             VK_OEM_PERIOD, 0,                 IDS_AG_STOP,        APPCOMMAND_MEDIA_STOP },
+    { ID_PLAY_FRAMESTEP,             VK_RIGHT, FCONTROL,          IDS_AG_FRAMESTEP },
+    { ID_PLAY_FRAMESTEP_BACK,         VK_LEFT, FCONTROL,          IDS_MPLAYERC_16 },
+    { ID_NAVIGATE_GOTO,                   'G', FCONTROL,          IDS_AG_GO_TO },
+    { ID_PLAY_INCRATE,                  VK_UP, FCONTROL,          IDS_AG_INCREASE_RATE },
+    { ID_PLAY_DECRATE,                VK_DOWN, FCONTROL,          IDS_AG_DECREASE_RATE },
+    { ID_PLAY_RESETRATE,                  'R', FCONTROL,          IDS_AG_RESET_RATE },
+    { ID_PLAY_INCAUDDELAY,             VK_ADD, 0,                 IDS_MPLAYERC_21 },
+    { ID_PLAY_DECAUDDELAY,        VK_SUBTRACT, 0,                 IDS_MPLAYERC_22 },
+    { ID_PLAY_SEEKFORWARDSMALL,             0, 0,                 IDS_MPLAYERC_23 },
+    { ID_PLAY_SEEKBACKWARDSMALL,            0, 0,                 IDS_MPLAYERC_24 },
+    { ID_PLAY_SEEKFORWARDMED,        VK_RIGHT, 0,                 IDS_MPLAYERC_25 },
+    { ID_PLAY_SEEKBACKWARDMED,        VK_LEFT, 0,                 IDS_MPLAYERC_26 },
+    { ID_PLAY_SEEKFORWARDLARGE,             0, 0,                 IDS_MPLAYERC_27,    0, wmcmd::WUP,   FVIRTKEY | FCONTROL },
+    { ID_PLAY_SEEKBACKWARDLARGE,            0, 0,                 IDS_MPLAYERC_28,    0, wmcmd::WDOWN, FVIRTKEY | FCONTROL },
+    { ID_PLAY_SEEKKEYFORWARD,        VK_RIGHT, FSHIFT,            IDS_MPLAYERC_29 },
+    { ID_PLAY_SEEKKEYBACKWARD,        VK_LEFT, FSHIFT,            IDS_MPLAYERC_30 },
+    { ID_PLAY_SEEKSET,                VK_HOME, 0,                 IDS_AG_SEEKSET },
+    { ID_PLAY_REPEAT_FOREVER,               0, 0,                 IDS_PLAYLOOP_FOREVER },
+    { ID_PLAY_REPEAT_ONEFILE,               0, 0,                 IDS_PLAYLOOPMODE_FILE },
+    { ID_PLAY_REPEAT_WHOLEPLAYLIST,         0, 0,                 IDS_PLAYLOOPMODE_PLAYLIST },
+    { ID_PLAY_REPEAT_AB,                    0, 0,                 IDS_PLAYLOOPMODE_AB },
+    { ID_PLAY_REPEAT_AB_MARK_A,      VK_OEM_4, 0,                 IDS_PLAYLOOPMODE_AB_MARK_A },
+    { ID_PLAY_REPEAT_AB_MARK_B,      VK_OEM_6, 0,                 IDS_PLAYLOOPMODE_AB_MARK_B },
+    { ID_NAVIGATE_SKIPFORWARD,        VK_NEXT, 0,                 IDS_AG_NEXT,        APPCOMMAND_MEDIA_NEXTTRACK, wmcmd::X2DOWN },
+    { ID_NAVIGATE_SKIPBACK,          VK_PRIOR, 0,                 IDS_AG_PREVIOUS,    APPCOMMAND_MEDIA_PREVIOUSTRACK, wmcmd::X1DOWN },
+    { ID_NAVIGATE_SKIPFORWARDFILE,    VK_NEXT, FCONTROL,          IDS_AG_NEXT_FILE },
+    { ID_NAVIGATE_SKIPBACKFILE,      VK_PRIOR, FCONTROL,          IDS_AG_PREVIOUS_FILE },
+    { ID_NAVIGATE_TUNERSCAN,              'T', FSHIFT,            IDS_NAVIGATE_TUNERSCAN },
+    { ID_FAVORITES_QUICKADDFAVORITE,      'Q', FSHIFT,            IDS_FAVORITES_QUICKADDFAVORITE },
+    { ID_FAVORITES_ORGANIZE,               0,  0,                 IDS_FAVORITES_ORGANIZE },
+    { ID_VIEW_CAPTIONMENU,                '0', FCONTROL,          IDS_AG_TOGGLE_CAPTION },
+    { ID_VIEW_SEEKER,                     '1', FCONTROL,          IDS_AG_TOGGLE_SEEKER },
+    { ID_VIEW_CONTROLS,                   '2', FCONTROL,          IDS_AG_TOGGLE_CONTROLS },
+    { ID_VIEW_INFORMATION,                '3', FCONTROL,          IDS_AG_TOGGLE_INFO },
+    { ID_VIEW_STATISTICS,                 '4', FCONTROL,          IDS_AG_TOGGLE_STATS },
+    { ID_VIEW_STATUS,                     '5', FCONTROL,          IDS_AG_TOGGLE_STATUS },
+    { ID_VIEW_SUBRESYNC,                  '6', FCONTROL,          IDS_AG_TOGGLE_SUBRESYNC },
+    { ID_VIEW_PLAYLIST,                   '7', FCONTROL,          IDS_AG_TOGGLE_PLAYLIST },
+    { ID_VIEW_CAPTURE,                    '8', FCONTROL,          IDS_AG_TOGGLE_CAPTURE },
+    { ID_VIEW_NAVIGATION,                 '9', FCONTROL,          IDS_AG_TOGGLE_NAVIGATION },
+    { ID_VIEW_DEBUGSHADERS,                 0, 0,                 IDS_AG_TOGGLE_DEBUGSHADERS },
+    { ID_PRESIZE_SHADERS_TOGGLE,          'P', FCONTROL,          IDS_PRESIZE_SHADERS_TOGGLE },
+    { ID_POSTSIZE_SHADERS_TOGGLE,         'P', FCONTROL | FALT,   IDS_POSTSIZE_SHADERS_TOGGLE },
+    { ID_SUBTITLES_OVERRIDE_DEFAULT_STYLE,  0, 0,                 IDS_AG_TOGGLE_DEFAULT_SUBTITLE_STYLE },
+    { ID_SUBTITLES_OVERRIDE_ALL_STYLES,     0, 0,                 IDS_AG_TOGGLE_OVERRIDE_SUBTITLE_STYLES },
+    { ID_VIEW_PRESETS_MINIMAL,            '1', 0,                 IDS_AG_VIEW_MINIMAL },
+    { ID_VIEW_PRESETS_COMPACT,            '2', 0,                 IDS_AG_VIEW_COMPACT },
+    { ID_VIEW_PRESETS_NORMAL,             '3', 0,                 IDS_AG_VIEW_NORMAL },
+    { ID_VIEW_FULLSCREEN,           VK_RETURN, FALT,              IDS_AG_FULLSCREEN, 0, wmcmd::LDBLCLK },
+    { ID_VIEW_FULLSCREEN_SECONDARY,    VK_F11, 0,                 IDS_MPLAYERC_39 },
+    { ID_VIEW_ZOOM_25,               VK_OEM_3, FALT,              IDS_AG_ZOOM_25 }, /* VK_OEM_3 is `~ on US keyboards*/
+    { ID_VIEW_ZOOM_50,                    '1', FALT,              IDS_AG_ZOOM_50 },
+    { ID_VIEW_ZOOM_100,                   '2', FALT,              IDS_AG_ZOOM_100 },
+    { ID_VIEW_ZOOM_200,                   '3', FALT,              IDS_AG_ZOOM_200 },
+    { ID_VIEW_ZOOM_AUTOFIT,               '4', FALT,              IDS_AG_ZOOM_AUTO_FIT },
+    { ID_VIEW_ZOOM_AUTOFIT_LARGER,        '5', FALT,              IDS_AG_ZOOM_AUTO_FIT_LARGER },
+    { ID_VIEW_ZOOM_ADD,                     0, 0,                 IDS_AG_ZOOM_ADD },
+    { ID_VIEW_ZOOM_SUB,                     0, 0,                 IDS_AG_ZOOM_SUB },
+    { ID_ASPECTRATIO_NEXT,                  0, 0,                 IDS_AG_NEXT_AR_PRESET },
+    { ID_VIEW_VF_HALF,                      0, 0,                 IDS_AG_VIDFRM_HALF },
+    { ID_VIEW_VF_NORMAL,                    0, 0,                 IDS_AG_VIDFRM_NORMAL },
+    { ID_VIEW_VF_DOUBLE,                    0, 0,                 IDS_AG_VIDFRM_DOUBLE },
+    { ID_VIEW_VF_STRETCH,                   0, 0,                 IDS_AG_VIDFRM_STRETCH },
+    { ID_VIEW_VF_FROMINSIDE,                0, 0,                 IDS_AG_VIDFRM_INSIDE },
+    { ID_VIEW_VF_ZOOM1,                     0, 0,                 IDS_AG_VIDFRM_ZOOM1 },
+    { ID_VIEW_VF_ZOOM2,                     0, 0,                 IDS_AG_VIDFRM_ZOOM2 },
+    { ID_VIEW_VF_FROMOUTSIDE,               0, 0,                 IDS_AG_VIDFRM_OUTSIDE },
+    { ID_VIEW_VF_SWITCHZOOM,                0, 0,                 IDS_AG_VIDFRM_SWITCHZOOM },
+    { ID_ONTOP_ALWAYS,                    'A', FCONTROL,          IDS_AG_ALWAYS_ON_TOP },
+    { ID_VIEW_RESET,               VK_NUMPAD5, 0,                 IDS_AG_PNS_RESET },
+    { ID_VIEW_INCSIZE,             VK_NUMPAD9, 0,                 IDS_AG_PNS_INC_SIZE },
+    { ID_VIEW_INCWIDTH,            VK_NUMPAD6, 0,                 IDS_AG_PNS_INC_WIDTH },
+    { ID_VIEW_INCHEIGHT,           VK_NUMPAD8, 0,                 IDS_MPLAYERC_47 },
+    { ID_VIEW_DECSIZE,             VK_NUMPAD1, 0,                 IDS_AG_PNS_DEC_SIZE },
+    { ID_VIEW_DECWIDTH,            VK_NUMPAD4, 0,                 IDS_AG_PNS_DEC_WIDTH },
+    { ID_VIEW_DECHEIGHT,           VK_NUMPAD2, 0,                 IDS_MPLAYERC_50 },
+    { ID_PANSCAN_CENTER,           VK_NUMPAD5, FCONTROL,          IDS_AG_PNS_CENTER },
+    { ID_PANSCAN_MOVELEFT,         VK_NUMPAD4, FCONTROL,          IDS_AG_PNS_LEFT },
+    { ID_PANSCAN_MOVERIGHT,        VK_NUMPAD6, FCONTROL,          IDS_AG_PNS_RIGHT },
+    { ID_PANSCAN_MOVEUP,           VK_NUMPAD8, FCONTROL,          IDS_AG_PNS_UP },
+    { ID_PANSCAN_MOVEDOWN,         VK_NUMPAD2, FCONTROL,          IDS_AG_PNS_DOWN },
+    { ID_PANSCAN_MOVEUPLEFT,       VK_NUMPAD7, FCONTROL,          IDS_AG_PNS_UPLEFT },
+    { ID_PANSCAN_MOVEUPRIGHT,      VK_NUMPAD9, FCONTROL,          IDS_AG_PNS_UPRIGHT },
+    { ID_PANSCAN_MOVEDOWNLEFT,     VK_NUMPAD1, FCONTROL,          IDS_AG_PNS_DOWNLEFT },
+    { ID_PANSCAN_MOVEDOWNRIGHT,    VK_NUMPAD3, FCONTROL,          IDS_MPLAYERC_59 },
+    { ID_PANSCAN_ROTATEXP,         VK_NUMPAD8, FALT,              IDS_AG_PNS_ROTATEX_P },
+    { ID_PANSCAN_ROTATEXM,         VK_NUMPAD2, FALT,              IDS_AG_PNS_ROTATEX_M },
+    { ID_PANSCAN_ROTATEYP,         VK_NUMPAD4, FALT,              IDS_AG_PNS_ROTATEY_P },
+    { ID_PANSCAN_ROTATEYM,         VK_NUMPAD6, FALT,              IDS_AG_PNS_ROTATEY_M },
+    { ID_PANSCAN_ROTATEZP,         VK_NUMPAD1, FALT,              IDS_AG_PNS_ROTATEZ_P },
+    { ID_PANSCAN_ROTATEZP2,                  0, 0,                IDS_AG_PNS_ROTATEZ_P2 },
+    { ID_PANSCAN_ROTATEZM,         VK_NUMPAD3, FALT,              IDS_AG_PNS_ROTATEZ_M },
+    { ID_VOLUME_UP,                     VK_UP, 0,                 IDS_AG_VOLUME_UP,   0, wmcmd::WUP },
+    { ID_VOLUME_DOWN,                 VK_DOWN, 0,                 IDS_AG_VOLUME_DOWN, 0, wmcmd::WDOWN },
+    { ID_VOLUME_MUTE,                     'M', FCONTROL,          IDS_AG_VOLUME_MUTE, 0 },
+    { ID_VOLUME_BOOST_INC,                  0, 0,                 IDS_VOLUME_BOOST_INC },
+    { ID_VOLUME_BOOST_DEC,                  0, 0,                 IDS_VOLUME_BOOST_DEC },
+    { ID_VOLUME_BOOST_MIN,                  0, 0,                 IDS_VOLUME_BOOST_MIN },
+    { ID_VOLUME_BOOST_MAX,                  0, 0,                 IDS_VOLUME_BOOST_MAX },
+    { ID_CUSTOM_CHANNEL_MAPPING,            0, 0,                 IDS_CUSTOM_CHANNEL_MAPPING },
+    { ID_NORMALIZE,                         0, 0,                 IDS_NORMALIZE },
+    { ID_REGAIN_VOLUME,                     0, 0,                 IDS_REGAIN_VOLUME },
+    { ID_COLOR_BRIGHTNESS_INC,              0, 0,                 IDS_BRIGHTNESS_INC },
+    { ID_COLOR_BRIGHTNESS_DEC,              0, 0,                 IDS_BRIGHTNESS_DEC },
+    { ID_COLOR_CONTRAST_INC,                0, 0,                 IDS_CONTRAST_INC },
+    { ID_COLOR_CONTRAST_DEC,                0, 0,                 IDS_CONTRAST_DEC },
+    { ID_COLOR_HUE_INC,                     0, 0,                 IDS_HUE_INC },
+    { ID_COLOR_HUE_DEC,                     0, 0,                 IDS_HUE_DEC },
+    { ID_COLOR_SATURATION_INC,              0, 0,                 IDS_SATURATION_INC },
+    { ID_COLOR_SATURATION_DEC,              0, 0,                 IDS_SATURATION_DEC },
+    { ID_COLOR_RESET,                       0, 0,                 IDS_RESET_COLOR },
+    { ID_NAVIGATE_TITLEMENU,              'T', FALT,              IDS_MPLAYERC_63 },
+    { ID_NAVIGATE_ROOTMENU,               'R', FALT,              IDS_AG_DVD_ROOT_MENU },
+    { ID_NAVIGATE_SUBPICTUREMENU,           0, 0,                 IDS_MPLAYERC_65 },
+    { ID_NAVIGATE_AUDIOMENU,                0, 0,                 IDS_MPLAYERC_66 },
+    { ID_NAVIGATE_ANGLEMENU,                0, 0,                 IDS_MPLAYERC_67 },
+    { ID_NAVIGATE_CHAPTERMENU,              0, 0,                 IDS_MPLAYERC_68 },
+    { ID_NAVIGATE_MENU_LEFT,          VK_LEFT, FCONTROL | FSHIFT, IDS_AG_DVD_MENU_LEFT },
+    { ID_NAVIGATE_MENU_RIGHT,        VK_RIGHT, FCONTROL | FSHIFT, IDS_MPLAYERC_70 },
+    { ID_NAVIGATE_MENU_UP,              VK_UP, FCONTROL | FSHIFT, IDS_AG_DVD_MENU_UP },
+    { ID_NAVIGATE_MENU_DOWN,          VK_DOWN, FCONTROL | FSHIFT, IDS_AG_DVD_MENU_DOWN },
+    { ID_NAVIGATE_MENU_ACTIVATE,            0, 0,                 IDS_MPLAYERC_73 },
+    { ID_NAVIGATE_MENU_BACK,                0, 0,                 IDS_AG_DVD_MENU_BACK },
+    { ID_NAVIGATE_MENU_LEAVE,               0, 0,                 IDS_MPLAYERC_75 },
+    { ID_BOSS,                            'B', 0,                 IDS_AG_BOSS_KEY },
+    { ID_MENU_PLAYER_SHORT,           VK_APPS, 0,                 IDS_MPLAYERC_77, 0, wmcmd::RUP },
+    { ID_MENU_PLAYER_LONG,                  0, 0,                 IDS_MPLAYERC_78 },
+    { ID_MENU_FILTERS,                      0, 0,                 IDS_AG_FILTERS_MENU },
+    { ID_VIEW_OPTIONS,                    'O', 0,                 IDS_AG_OPTIONS },
+    { ID_STREAM_AUDIO_NEXT,               'A', 0,                 IDS_AG_NEXT_AUDIO },
+    { ID_STREAM_AUDIO_PREV,               'A', FSHIFT,            IDS_AG_PREV_AUDIO },
+    { ID_STREAM_SUB_NEXT,                 'S', 0,                 IDS_AG_NEXT_SUBTITLE },
+    { ID_STREAM_SUB_PREV,                 'S', FSHIFT,            IDS_AG_PREV_SUBTITLE },
+    { ID_STREAM_SUB_ONOFF,                'W', 0,                 IDS_MPLAYERC_85 },
+    { ID_SUBTITLES_SUBITEM_START + 2,       0, 0,                 IDS_MPLAYERC_86 },
+    { ID_DVD_ANGLE_NEXT,                    0, 0,                 IDS_MPLAYERC_91 },
+    { ID_DVD_ANGLE_PREV,                    0, 0,                 IDS_MPLAYERC_92 },
+    { ID_DVD_AUDIO_NEXT,                    0, 0,                 IDS_MPLAYERC_93 },
+    { ID_DVD_AUDIO_PREV,                    0, 0,                 IDS_MPLAYERC_94 },
+    { ID_DVD_SUB_NEXT,                      0, 0,                 IDS_MPLAYERC_95 },
+    { ID_DVD_SUB_PREV,                      0, 0,                 IDS_MPLAYERC_96 },
+    { ID_DVD_SUB_ONOFF,                     0, 0,                 IDS_MPLAYERC_97 },
+    { ID_VIEW_TEARING_TEST,                 0, 0,                 IDS_AG_TEARING_TEST },
+    { ID_VIEW_OSD_DISPLAY_TIME,           'I', FCONTROL,          IDS_OSD_DISPLAY_CURRENT_TIME },
+    { ID_VIEW_OSD_SHOW_FILENAME,          'N', 0,                 IDS_OSD_SHOW_FILENAME },
+    { ID_SHADERS_PRESET_NEXT,               0, 0,                 IDS_AG_SHADERS_PRESET_NEXT },
+    { ID_SHADERS_PRESET_PREV,               0, 0,                 IDS_AG_SHADERS_PRESET_PREV },
+    { ID_D3DFULLSCREEN_TOGGLE,              0, 0,                 IDS_MPLAYERC_99 },
+    { ID_GOTO_PREV_SUB,                   'Y', 0,                 IDS_MPLAYERC_100 },
+    { ID_GOTO_NEXT_SUB,                   'U', 0,                 IDS_MPLAYERC_101 },
+    { ID_SUBRESYNC_SHIFT_DOWN,        VK_NEXT, FALT,              IDS_MPLAYERC_102 },
+    { ID_SUBRESYNC_SHIFT_UP,         VK_PRIOR, FALT,              IDS_MPLAYERC_103 },
+    { ID_VIEW_DISPLAY_RENDERER_STATS,     'J', FCONTROL,          IDS_OSD_DISPLAY_RENDERER_STATS },
+    { ID_VIEW_RESET_RENDERER_STATS,       'R', FCONTROL | FALT,   IDS_OSD_RESET_RENDERER_STATS },
+    { ID_VIEW_VSYNC,                      'V', 0,                 IDS_AG_VSYNC },
+    { ID_VIEW_ENABLEFRAMETIMECORRECTION,    0, 0,                 IDS_AG_ENABLEFRAMETIMECORRECTION },
+    { ID_VIEW_VSYNCACCURATE,              'V', FCONTROL | FALT,   IDS_AG_VSYNCACCURATE },
+    { ID_VIEW_VSYNCOFFSET_DECREASE,     VK_UP, FCONTROL | FALT,   IDS_AG_VSYNCOFFSET_DECREASE },
+    { ID_VIEW_VSYNCOFFSET_INCREASE,   VK_DOWN, FCONTROL | FALT,   IDS_AG_VSYNCOFFSET_INCREASE },
+    { ID_SUB_DELAY_DOWN,                VK_F1, 0,                 IDS_MPLAYERC_104 },
+    { ID_SUB_DELAY_UP,                  VK_F2, 0,                 IDS_MPLAYERC_105 },
+    { ID_SUB_POS_DOWN,            VK_SUBTRACT, FCONTROL | FSHIFT, IDS_SUB_POS_DOWN },
+    { ID_SUB_POS_UP,                   VK_ADD, FCONTROL | FSHIFT, IDS_SUB_POS_UP },
+    { ID_SUB_FONT_SIZE_DEC,       VK_SUBTRACT, FCONTROL,          IDS_SUB_FONT_SIZE_DEC },
+    { ID_SUB_FONT_SIZE_INC,            VK_ADD, FCONTROL,          IDS_SUB_FONT_SIZE_INC },
 
-    { ID_FILE_SAVE_COPY,                    0, FVIRTKEY | FNOINVERT,                    IDS_AG_SAVE_COPY },
-    { ID_FILE_SAVE_IMAGE,                 'I', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_SAVE_IMAGE },
-    { ID_FILE_SAVE_IMAGE_AUTO,          VK_F5, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_6 },
-    { ID_FILE_SAVE_THUMBNAILS,              0, FVIRTKEY | FNOINVERT,                    IDS_FILE_SAVE_THUMBNAILS },
+    { ID_AFTERPLAYBACK_DONOTHING,           0, 0,                 IDS_AFTERPLAYBACK_DONOTHING },
+    { ID_AFTERPLAYBACK_PLAYNEXT,            0, 0,                 IDS_AFTERPLAYBACK_PLAYNEXT },
+    { ID_AFTERPLAYBACK_MONITOROFF,          0, 0,                 IDS_AFTERPLAYBACK_MONITOROFF },
+    { ID_AFTERPLAYBACK_EXIT,                0, 0,                 IDS_AFTERPLAYBACK_EXIT },
+    { ID_AFTERPLAYBACK_STANDBY,             0, 0,                 IDS_AFTERPLAYBACK_STANDBY },
+    { ID_AFTERPLAYBACK_HIBERNATE,           0, 0,                 IDS_AFTERPLAYBACK_HIBERNATE },
+    { ID_AFTERPLAYBACK_SHUTDOWN,            0, 0,                 IDS_AFTERPLAYBACK_SHUTDOWN },
+    { ID_AFTERPLAYBACK_LOGOFF,              0, 0,                 IDS_AFTERPLAYBACK_LOGOFF },
+    { ID_AFTERPLAYBACK_LOCK,                0, 0,                 IDS_AFTERPLAYBACK_LOCK },
 
-    { ID_FILE_SUBTITLES_LOAD,             'L', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_LOAD_SUBTITLES },
-    { ID_FILE_SUBTITLES_SAVE,             'S', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_SAVE_SUBTITLES },
-    { ID_FILE_SUBTITLES_DOWNLOAD,         'D', FVIRTKEY | FNOINVERT,                    IDS_SUBTITLES_DOWNLOAD },
-    //{ ID_FILE_SUBTITLES_UPLOAD,           'U', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_SUBTITLES_UPLOAD },
-    { ID_FILE_CLOSE_AND_RESTORE,          'C', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_CLOSE },
-    { ID_FILE_PROPERTIES,              VK_F10, FVIRTKEY | FSHIFT | FNOINVERT,           IDS_AG_PROPERTIES },
-    { ID_FILE_OPEN_LOCATION,           VK_F10, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT,IDS_AG_OPEN_FILE_LOCATION },
-    { ID_FILE_EXIT,                       'X', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_EXIT },
-    { ID_PLAY_PLAYPAUSE,             VK_SPACE, FVIRTKEY | FNOINVERT,                    IDS_AG_PLAYPAUSE,   APPCOMMAND_MEDIA_PLAY_PAUSE, wmcmd::LUP, wmcmd::LUP },
-    { ID_PLAY_PLAY,                         0, FVIRTKEY | FNOINVERT,                    IDS_AG_PLAY,        APPCOMMAND_MEDIA_PLAY },
-    { ID_PLAY_PAUSE,                        0, FVIRTKEY | FNOINVERT,                    IDS_AG_PAUSE,       APPCOMMAND_MEDIA_PAUSE },
-    { ID_PLAY_STOP,             VK_OEM_PERIOD, FVIRTKEY | FNOINVERT,                    IDS_AG_STOP,        APPCOMMAND_MEDIA_STOP },
-    { ID_PLAY_FRAMESTEP,             VK_RIGHT, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_FRAMESTEP },
-    { ID_PLAY_FRAMESTEP_BACK,         VK_LEFT, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_MPLAYERC_16 },
-    { ID_NAVIGATE_GOTO,                   'G', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_GO_TO },
-    { ID_PLAY_INCRATE,                  VK_UP, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_INCREASE_RATE },
-    { ID_PLAY_DECRATE,                VK_DOWN, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_DECREASE_RATE },
-    { ID_PLAY_RESETRATE,                  'R', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_RESET_RATE },
-    { ID_PLAY_INCAUDDELAY,             VK_ADD, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_21 },
-    { ID_PLAY_DECAUDDELAY,        VK_SUBTRACT, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_22 },
-    { ID_PLAY_SEEKFORWARDSMALL,             0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_23 },
-    { ID_PLAY_SEEKBACKWARDSMALL,            0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_24 },
-    { ID_PLAY_SEEKFORWARDMED,        VK_RIGHT, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_25 },
-    { ID_PLAY_SEEKBACKWARDMED,        VK_LEFT, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_26 },
-    { ID_PLAY_SEEKFORWARDLARGE,             0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_27, 0, wmcmd::WUP,   wmcmd::WUP,   FVIRTKEY | FCONTROL, FVIRTKEY | FCONTROL },
-    { ID_PLAY_SEEKBACKWARDLARGE,            0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_28, 0, wmcmd::WDOWN, wmcmd::WDOWN, FVIRTKEY | FCONTROL, FVIRTKEY | FCONTROL },
-    { ID_PLAY_SEEKKEYFORWARD,        VK_RIGHT, FVIRTKEY | FSHIFT | FNOINVERT,           IDS_MPLAYERC_29 },
-    { ID_PLAY_SEEKKEYBACKWARD,        VK_LEFT, FVIRTKEY | FSHIFT | FNOINVERT,           IDS_MPLAYERC_30 },
-    { ID_PLAY_SEEKSET,                VK_HOME, FVIRTKEY | FNOINVERT,                    IDS_AG_SEEKSET },
-    { ID_PLAY_REPEAT_FOREVER,               0, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOP_FOREVER },
-    { ID_PLAY_REPEAT_ONEFILE,               0, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOPMODE_FILE },
-    { ID_PLAY_REPEAT_WHOLEPLAYLIST,         0, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOPMODE_PLAYLIST },
-    { ID_PLAY_REPEAT_AB,                    0, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOPMODE_AB },
-    { ID_PLAY_REPEAT_AB_MARK_A,      VK_OEM_4, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOPMODE_AB_MARK_A },
-    { ID_PLAY_REPEAT_AB_MARK_B,      VK_OEM_6, FVIRTKEY | FNOINVERT,                    IDS_PLAYLOOPMODE_AB_MARK_B },
-    { ID_NAVIGATE_SKIPFORWARD,        VK_NEXT, FVIRTKEY | FNOINVERT,                    IDS_AG_NEXT,        APPCOMMAND_MEDIA_NEXTTRACK, wmcmd::X2DOWN, wmcmd::X2DOWN },
-    { ID_NAVIGATE_SKIPBACK,          VK_PRIOR, FVIRTKEY | FNOINVERT,                    IDS_AG_PREVIOUS,    APPCOMMAND_MEDIA_PREVIOUSTRACK, wmcmd::X1DOWN, wmcmd::X1DOWN },
-    { ID_NAVIGATE_SKIPFORWARDFILE,    VK_NEXT, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_NEXT_FILE },
-    { ID_NAVIGATE_SKIPBACKFILE,      VK_PRIOR, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PREVIOUS_FILE },
-    { ID_NAVIGATE_TUNERSCAN,              'T', FVIRTKEY | FSHIFT | FNOINVERT,           IDS_NAVIGATE_TUNERSCAN },
-    { ID_FAVORITES_QUICKADDFAVORITE,      'Q', FVIRTKEY | FSHIFT | FNOINVERT,           IDS_FAVORITES_QUICKADDFAVORITE },
-    { ID_FAVORITES_ORGANIZE,               0,  FVIRTKEY | FNOINVERT,                    IDS_FAVORITES_ORGANIZE },
-    { ID_VIEW_CAPTIONMENU,                '0', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_CAPTION },
-    { ID_VIEW_SEEKER,                     '1', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_SEEKER },
-    { ID_VIEW_CONTROLS,                   '2', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_CONTROLS },
-    { ID_VIEW_INFORMATION,                '3', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_INFO },
-    { ID_VIEW_STATISTICS,                 '4', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_STATS },
-    { ID_VIEW_STATUS,                     '5', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_STATUS },
-    { ID_VIEW_SUBRESYNC,                  '6', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_SUBRESYNC },
-    { ID_VIEW_PLAYLIST,                   '7', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_PLAYLIST },
-    { ID_VIEW_CAPTURE,                    '8', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_CAPTURE },
-    { ID_VIEW_NAVIGATION,                 '9', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_TOGGLE_NAVIGATION },
-    { ID_VIEW_DEBUGSHADERS,                 0, FVIRTKEY | FNOINVERT,                    IDS_AG_TOGGLE_DEBUGSHADERS },
-    { ID_PRESIZE_SHADERS_TOGGLE,          'P', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_PRESIZE_SHADERS_TOGGLE },
-    { ID_POSTSIZE_SHADERS_TOGGLE,         'P', FVIRTKEY | FCONTROL | FALT | FNOINVERT,  IDS_POSTSIZE_SHADERS_TOGGLE },
-    { ID_VIEW_MPCTHEME,                     0, FVIRTKEY | FNOINVERT,                    IDS_AG_TOGGLE_MPCTHEME },
-    { ID_SUBTITLES_DEFAULT_STYLE,           0, FVIRTKEY | FNOINVERT,                    IDS_AG_TOGGLE_DEFAULT_SUBTITLE_STYLE },
-    { ID_VIEW_PRESETS_MINIMAL,            '1', FVIRTKEY | FNOINVERT,                    IDS_AG_VIEW_MINIMAL },
-    { ID_VIEW_PRESETS_COMPACT,            '2', FVIRTKEY | FNOINVERT,                    IDS_AG_VIEW_COMPACT },
-    { ID_VIEW_PRESETS_NORMAL,             '3', FVIRTKEY | FNOINVERT,                    IDS_AG_VIEW_NORMAL },
-    { ID_VIEW_FULLSCREEN,           VK_RETURN, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_FULLSCREEN, 0, wmcmd::LDBLCLK, wmcmd::LDBLCLK },
-    { ID_VIEW_FULLSCREEN_SECONDARY,    VK_F11, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_39 },
-    { ID_VIEW_ZOOM_25,               VK_OEM_3, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_25 }, /* VK_OEM_3 is `~ on US keyboards*/
-    { ID_VIEW_ZOOM_50,                    '1', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_50 },
-    { ID_VIEW_ZOOM_100,                   '2', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_100 },
-    { ID_VIEW_ZOOM_200,                   '3', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_200 },
-    { ID_VIEW_ZOOM_AUTOFIT,               '4', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_AUTO_FIT },
-    { ID_VIEW_ZOOM_AUTOFIT_LARGER,        '5', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_ZOOM_AUTO_FIT_LARGER },
-    { ID_VIEW_ZOOM_ADD,                     0, FVIRTKEY | FNOINVERT,                    IDS_AG_ZOOM_ADD },
-    { ID_VIEW_ZOOM_SUB,                     0, FVIRTKEY | FNOINVERT,                    IDS_AG_ZOOM_SUB },
-    { ID_ASPECTRATIO_NEXT,                  0, FVIRTKEY | FNOINVERT,                    IDS_AG_NEXT_AR_PRESET },
-    { ID_VIEW_VF_HALF,                      0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_HALF },
-    { ID_VIEW_VF_NORMAL,                    0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_NORMAL },
-    { ID_VIEW_VF_DOUBLE,                    0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_DOUBLE },
-    { ID_VIEW_VF_STRETCH,                   0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_STRETCH },
-    { ID_VIEW_VF_FROMINSIDE,                0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_INSIDE },
-    { ID_VIEW_VF_ZOOM1,                     0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_ZOOM1 },
-    { ID_VIEW_VF_ZOOM2,                     0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_ZOOM2 },
-    { ID_VIEW_VF_FROMOUTSIDE,               0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_OUTSIDE },
-    { ID_VIEW_VF_SWITCHZOOM,                0, FVIRTKEY | FNOINVERT,                    IDS_AG_VIDFRM_SWITCHZOOM },
-    { ID_ONTOP_ALWAYS,                    'A', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_ALWAYS_ON_TOP },
-    { ID_VIEW_RESET,               VK_NUMPAD5, FVIRTKEY | FNOINVERT,                    IDS_AG_PNS_RESET },
-    { ID_VIEW_INCSIZE,             VK_NUMPAD9, FVIRTKEY | FNOINVERT,                    IDS_AG_PNS_INC_SIZE },
-    { ID_VIEW_INCWIDTH,            VK_NUMPAD6, FVIRTKEY | FNOINVERT,                    IDS_AG_PNS_INC_WIDTH },
-    { ID_VIEW_INCHEIGHT,           VK_NUMPAD8, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_47 },
-    { ID_VIEW_DECSIZE,             VK_NUMPAD1, FVIRTKEY | FNOINVERT,                    IDS_AG_PNS_DEC_SIZE },
-    { ID_VIEW_DECWIDTH,            VK_NUMPAD4, FVIRTKEY | FNOINVERT,                    IDS_AG_PNS_DEC_WIDTH },
-    { ID_VIEW_DECHEIGHT,           VK_NUMPAD2, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_50 },
-    { ID_PANSCAN_CENTER,           VK_NUMPAD5, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_CENTER },
-    { ID_PANSCAN_MOVELEFT,         VK_NUMPAD4, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_LEFT },
-    { ID_PANSCAN_MOVERIGHT,        VK_NUMPAD6, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_RIGHT },
-    { ID_PANSCAN_MOVEUP,           VK_NUMPAD8, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_UP },
-    { ID_PANSCAN_MOVEDOWN,         VK_NUMPAD2, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_DOWN },
-    { ID_PANSCAN_MOVEUPLEFT,       VK_NUMPAD7, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_UPLEFT },
-    { ID_PANSCAN_MOVEUPRIGHT,      VK_NUMPAD9, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_UPRIGHT },
-    { ID_PANSCAN_MOVEDOWNLEFT,     VK_NUMPAD1, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_PNS_DOWNLEFT },
-    { ID_PANSCAN_MOVEDOWNRIGHT,    VK_NUMPAD3, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_MPLAYERC_59 },
-    { ID_PANSCAN_ROTATEXP,         VK_NUMPAD8, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEX_P },
-    { ID_PANSCAN_ROTATEXM,         VK_NUMPAD2, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEX_M },
-    { ID_PANSCAN_ROTATEYP,         VK_NUMPAD4, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEY_P },
-    { ID_PANSCAN_ROTATEYM,         VK_NUMPAD6, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEY_M },
-    { ID_PANSCAN_ROTATEZP,         VK_NUMPAD1, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEZ_P },
-    { ID_PANSCAN_ROTATEZM,         VK_NUMPAD3, FVIRTKEY | FALT | FNOINVERT,             IDS_AG_PNS_ROTATEZ_M },
-    { ID_VOLUME_UP,                     VK_UP, FVIRTKEY | FNOINVERT,                    IDS_AG_VOLUME_UP,   0, wmcmd::WUP, wmcmd::WUP },
-    { ID_VOLUME_DOWN,                 VK_DOWN, FVIRTKEY | FNOINVERT,                    IDS_AG_VOLUME_DOWN, 0, wmcmd::WDOWN, wmcmd::WDOWN },
-    { ID_VOLUME_MUTE,                     'M', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_AG_VOLUME_MUTE, 0 },
-    { ID_VOLUME_BOOST_INC,                  0, FVIRTKEY | FNOINVERT,                    IDS_VOLUME_BOOST_INC },
-    { ID_VOLUME_BOOST_DEC,                  0, FVIRTKEY | FNOINVERT,                    IDS_VOLUME_BOOST_DEC },
-    { ID_VOLUME_BOOST_MIN,                  0, FVIRTKEY | FNOINVERT,                    IDS_VOLUME_BOOST_MIN },
-    { ID_VOLUME_BOOST_MAX,                  0, FVIRTKEY | FNOINVERT,                    IDS_VOLUME_BOOST_MAX },
-    { ID_CUSTOM_CHANNEL_MAPPING,            0, FVIRTKEY | FNOINVERT,                    IDS_CUSTOM_CHANNEL_MAPPING },
-    { ID_NORMALIZE,                         0, FVIRTKEY | FNOINVERT,                    IDS_NORMALIZE },
-    { ID_REGAIN_VOLUME,                     0, FVIRTKEY | FNOINVERT,                    IDS_REGAIN_VOLUME },
-    { ID_COLOR_BRIGHTNESS_INC,              0, FVIRTKEY | FNOINVERT,                    IDS_BRIGHTNESS_INC },
-    { ID_COLOR_BRIGHTNESS_DEC,              0, FVIRTKEY | FNOINVERT,                    IDS_BRIGHTNESS_DEC },
-    { ID_COLOR_CONTRAST_INC,                0, FVIRTKEY | FNOINVERT,                    IDS_CONTRAST_INC },
-    { ID_COLOR_CONTRAST_DEC,                0, FVIRTKEY | FNOINVERT,                    IDS_CONTRAST_DEC },
-    { ID_COLOR_HUE_INC,                     0, FVIRTKEY | FNOINVERT,                    IDS_HUE_INC },
-    { ID_COLOR_HUE_DEC,                     0, FVIRTKEY | FNOINVERT,                    IDS_HUE_DEC },
-    { ID_COLOR_SATURATION_INC,              0, FVIRTKEY | FNOINVERT,                    IDS_SATURATION_INC },
-    { ID_COLOR_SATURATION_DEC,              0, FVIRTKEY | FNOINVERT,                    IDS_SATURATION_DEC },
-    { ID_COLOR_RESET,                       0, FVIRTKEY | FNOINVERT,                    IDS_RESET_COLOR },
-    { ID_NAVIGATE_TITLEMENU,              'T', FVIRTKEY | FALT | FNOINVERT,             IDS_MPLAYERC_63 },
-    { ID_NAVIGATE_ROOTMENU,               'R', FVIRTKEY | FALT | FNOINVERT,             IDS_AG_DVD_ROOT_MENU },
-    { ID_NAVIGATE_SUBPICTUREMENU,           0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_65 },
-    { ID_NAVIGATE_AUDIOMENU,                0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_66 },
-    { ID_NAVIGATE_ANGLEMENU,                0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_67 },
-    { ID_NAVIGATE_CHAPTERMENU,              0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_68 },
-    { ID_NAVIGATE_MENU_LEFT,          VK_LEFT, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT,  IDS_AG_DVD_MENU_LEFT },
-    { ID_NAVIGATE_MENU_RIGHT,        VK_RIGHT, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT,  IDS_MPLAYERC_70 },
-    { ID_NAVIGATE_MENU_UP,              VK_UP, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT,  IDS_AG_DVD_MENU_UP },
-    { ID_NAVIGATE_MENU_DOWN,          VK_DOWN, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT,  IDS_AG_DVD_MENU_DOWN },
-    { ID_NAVIGATE_MENU_ACTIVATE,            0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_73 },
-    { ID_NAVIGATE_MENU_BACK,                0, FVIRTKEY | FNOINVERT,                    IDS_AG_DVD_MENU_BACK },
-    { ID_NAVIGATE_MENU_LEAVE,               0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_75 },
-    { ID_BOSS,                            'B', FVIRTKEY | FNOINVERT,                    IDS_AG_BOSS_KEY },
-    { ID_MENU_PLAYER_SHORT,           VK_APPS, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_77, 0, wmcmd::RUP, wmcmd::RUP },
-    { ID_MENU_PLAYER_LONG,                  0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_78 },
-    { ID_MENU_FILTERS,                      0, FVIRTKEY | FNOINVERT,                    IDS_AG_FILTERS_MENU },
-    { ID_VIEW_OPTIONS,                    'O', FVIRTKEY | FNOINVERT,                    IDS_AG_OPTIONS },
-    { ID_STREAM_AUDIO_NEXT,               'A', FVIRTKEY | FNOINVERT,                    IDS_AG_NEXT_AUDIO },
-    { ID_STREAM_AUDIO_PREV,               'A', FVIRTKEY | FSHIFT | FNOINVERT,           IDS_AG_PREV_AUDIO },
-    { ID_STREAM_SUB_NEXT,                 'S', FVIRTKEY | FNOINVERT,                    IDS_AG_NEXT_SUBTITLE },
-    { ID_STREAM_SUB_PREV,                 'S', FVIRTKEY | FSHIFT | FNOINVERT,           IDS_AG_PREV_SUBTITLE },
-    { ID_STREAM_SUB_ONOFF,                'W', FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_85 },
-    { ID_SUBTITLES_SUBITEM_START + 2,       0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_86 },
-    { ID_DVD_ANGLE_NEXT,                    0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_91 },
-    { ID_DVD_ANGLE_PREV,                    0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_92 },
-    { ID_DVD_AUDIO_NEXT,                    0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_93 },
-    { ID_DVD_AUDIO_PREV,                    0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_94 },
-    { ID_DVD_SUB_NEXT,                      0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_95 },
-    { ID_DVD_SUB_PREV,                      0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_96 },
-    { ID_DVD_SUB_ONOFF,                     0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_97 },
-    { ID_VIEW_TEARING_TEST,                 0, FVIRTKEY | FNOINVERT,                    IDS_AG_TEARING_TEST },
-    { ID_VIEW_OSD_DISPLAY_TIME,           'I', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_OSD_DISPLAY_CURRENT_TIME },
-    { ID_VIEW_OSD_SHOW_FILENAME,          'N', FVIRTKEY | FNOINVERT,                    IDS_OSD_SHOW_FILENAME },
-    { ID_SHADERS_PRESET_NEXT,               0, FVIRTKEY | FNOINVERT,                    IDS_AG_SHADERS_PRESET_NEXT },
-    { ID_SHADERS_PRESET_PREV,               0, FVIRTKEY | FNOINVERT,                    IDS_AG_SHADERS_PRESET_PREV },
-    { ID_D3DFULLSCREEN_TOGGLE,              0, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_99 },
-    { ID_GOTO_PREV_SUB,                   'Y', FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_100 },
-    { ID_GOTO_NEXT_SUB,                   'U', FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_101 },
-    { ID_SUBRESYNC_SHIFT_DOWN,        VK_NEXT, FVIRTKEY | FALT | FNOINVERT,             IDS_MPLAYERC_102 },
-    { ID_SUBRESYNC_SHIFT_UP,         VK_PRIOR, FVIRTKEY | FALT | FNOINVERT,             IDS_MPLAYERC_103 },
-    { ID_VIEW_DISPLAY_RENDERER_STATS,     'J', FVIRTKEY | FCONTROL | FNOINVERT,         IDS_OSD_DISPLAY_RENDERER_STATS },
-    { ID_VIEW_RESET_RENDERER_STATS,       'R', FVIRTKEY | FCONTROL | FALT | FNOINVERT,  IDS_OSD_RESET_RENDERER_STATS },
-    { ID_VIEW_VSYNC,                      'V', FVIRTKEY | FNOINVERT,                    IDS_AG_VSYNC },
-    { ID_VIEW_ENABLEFRAMETIMECORRECTION,    0, FVIRTKEY | FNOINVERT,                    IDS_AG_ENABLEFRAMETIMECORRECTION },
-    { ID_VIEW_VSYNCACCURATE,              'V', FVIRTKEY | FCONTROL | FALT | FNOINVERT,  IDS_AG_VSYNCACCURATE },
-    { ID_VIEW_VSYNCOFFSET_DECREASE,     VK_UP, FVIRTKEY | FCONTROL | FALT | FNOINVERT,  IDS_AG_VSYNCOFFSET_DECREASE },
-    { ID_VIEW_VSYNCOFFSET_INCREASE,   VK_DOWN, FVIRTKEY | FCONTROL | FALT | FNOINVERT,  IDS_AG_VSYNCOFFSET_INCREASE },
-    { ID_SUB_DELAY_DOWN,                VK_F1, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_104 },
-    { ID_SUB_DELAY_UP,                  VK_F2, FVIRTKEY | FNOINVERT,                    IDS_MPLAYERC_105 },
-    { ID_SUB_POS_DOWN,            VK_SUBTRACT, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT, IDS_SUB_POS_DOWN },
-    { ID_SUB_POS_UP,                   VK_ADD, FVIRTKEY | FCONTROL | FSHIFT | FNOINVERT, IDS_SUB_POS_UP },
-    { ID_SUB_FONT_SIZE_DEC,       VK_SUBTRACT, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_SUB_FONT_SIZE_DEC },
-    { ID_SUB_FONT_SIZE_INC,            VK_ADD, FVIRTKEY | FCONTROL | FNOINVERT,         IDS_SUB_FONT_SIZE_INC },
+    { ID_VIEW_EDITLISTEDITOR,               0, 0,                 IDS_AG_TOGGLE_EDITLISTEDITOR },
+    { ID_EDL_IN,                            0, 0,                 IDS_AG_EDL_IN },
+    { ID_EDL_OUT,                           0, 0,                 IDS_AG_EDL_OUT },
+    { ID_EDL_NEWCLIP,                       0, 0,                 IDS_AG_EDL_NEW_CLIP },
+    { ID_EDL_SAVE,                          0, 0,                 IDS_AG_EDL_SAVE },
 
-    { ID_AFTERPLAYBACK_DONOTHING,           0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_DONOTHING },
-    { ID_AFTERPLAYBACK_PLAYNEXT,            0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_PLAYNEXT },
-    { ID_AFTERPLAYBACK_MONITOROFF,          0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_MONITOROFF },
-    { ID_AFTERPLAYBACK_EXIT,                0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_EXIT },
-    { ID_AFTERPLAYBACK_STANDBY,             0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_STANDBY },
-    { ID_AFTERPLAYBACK_HIBERNATE,           0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_HIBERNATE },
-    { ID_AFTERPLAYBACK_SHUTDOWN,            0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_SHUTDOWN },
-    { ID_AFTERPLAYBACK_LOGOFF,              0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_LOGOFF },
-    { ID_AFTERPLAYBACK_LOCK,                0, FVIRTKEY | FNOINVERT,                    IDS_AFTERPLAYBACK_LOCK },
-
-    { ID_VIEW_EDITLISTEDITOR,               0, FVIRTKEY | FNOINVERT,                    IDS_AG_TOGGLE_EDITLISTEDITOR },
-    { ID_EDL_IN,                            0, FVIRTKEY | FNOINVERT,                    IDS_AG_EDL_IN },
-    { ID_EDL_OUT,                           0, FVIRTKEY | FNOINVERT,                    IDS_AG_EDL_OUT },
-    { ID_EDL_NEWCLIP,                       0, FVIRTKEY | FNOINVERT,                    IDS_AG_EDL_NEW_CLIP },
-    { ID_EDL_SAVE,                          0, FVIRTKEY | FNOINVERT,                    IDS_AG_EDL_SAVE }
+    { ID_PLAYLIST_TOGGLE_SHUFFLE,           0, 0,                 IDS_PLAYLIST_TOGGLE_SHUFFLE },
+    { ID_AUDIOSHIFT_ONOFF,                  0, 0,                 IDS_AUDIOSHIFT_ONOFF },
 };
 
 void CAppSettings::CreateCommands()
 {
     for (const auto& wc : default_wmcmds) {
-        wmcmds.AddTail(wmcmd(wc));
+        wmcmd w = wmcmd(wc);
+        w.fVirt |= FVIRTKEY | FNOINVERT;
+        CommandIDToWMCMD[wc.cmd] = &wc;
+        wmcmds.AddTail(w);
     }
+    ASSERT(wmcmds.GetCount() == ACCEL_LIST_SIZE);
 }
 
 CAppSettings::~CAppSettings()
@@ -730,9 +791,7 @@ CAppSettings::~CAppSettings()
 
 bool CAppSettings::IsD3DFullscreen() const
 {
-    if (iDSVideoRendererType == VIDRNDT_DS_VMR9RENDERLESS ||
-            iDSVideoRendererType == VIDRNDT_DS_EVR_CUSTOM ||
-            iDSVideoRendererType == VIDRNDT_DS_SYNC) {
+    if (iDSVideoRendererType == VIDRNDT_DS_EVR_CUSTOM || iDSVideoRendererType == VIDRNDT_DS_SYNC) {
         return fD3DFullscreen || (nCLSwitches & CLSW_D3DFULLSCREEN);
     } else {
         return false;
@@ -752,8 +811,6 @@ CAppSettings::SubtitleRenderer CAppSettings::GetSubtitleRenderer() const
             return IsSubtitleRendererSupported(SubtitleRenderer::INTERNAL, iDSVideoRendererType) ? eSubtitleRenderer : SubtitleRenderer::VS_FILTER;
         case SubtitleRenderer::XY_SUB_FILTER:
             return IsSubtitleRendererSupported(SubtitleRenderer::XY_SUB_FILTER, iDSVideoRendererType) ? eSubtitleRenderer : SubtitleRenderer::VS_FILTER;
-        case SubtitleRenderer::ASS_FILTER:
-            return IsSubtitleRendererSupported(SubtitleRenderer::ASS_FILTER, iDSVideoRendererType) ? eSubtitleRenderer : SubtitleRenderer::VS_FILTER;
         default:
             return eSubtitleRenderer;
     }
@@ -768,8 +825,6 @@ bool CAppSettings::IsSubtitleRendererRegistered(SubtitleRenderer eSubtitleRender
             return IsCLSIDRegistered(CLSID_VSFilter);
         case SubtitleRenderer::XY_SUB_FILTER:
             return IsCLSIDRegistered(CLSID_XySubFilter);
-        case SubtitleRenderer::ASS_FILTER:
-            return IsCLSIDRegistered(CLSID_AssFilter);
         case SubtitleRenderer::NONE:
             return true;
         default:
@@ -797,7 +852,6 @@ bool CAppSettings::IsSubtitleRendererSupported(SubtitleRenderer eSubtitleRendere
             return true;
 
         case SubtitleRenderer::XY_SUB_FILTER:
-        case SubtitleRenderer::ASS_FILTER:
             switch (videoRenderer) {
                 case VIDRNDT_DS_VMR9RENDERLESS:
                 case VIDRNDT_DS_EVR_CUSTOM:
@@ -829,7 +883,7 @@ bool CAppSettings::IsVideoRendererAvailable(int iVideoRendererType)
         case VIDRNDT_DS_MADVR:
             return IsCLSIDRegistered(CLSID_madVR);
         case VIDRNDT_DS_MPCVR:
-            return IsCLSIDRegistered(CLSID_MPCVR);
+            return IsCLSIDRegistered(CLSID_MPCVR) || DSObjects::CMPCVRAllocatorPresenter::HasInternalMPCVRFilter();
 #ifdef _WIN64
         case VIDRNDT_DS_OVERLAYMIXER:
             return false;
@@ -856,6 +910,22 @@ CString CAppSettings::SelectedAudioRenderer() const
     return strResult;
 }
 
+void CAppSettings::ClearRecentFiles() {
+    MRU.RemoveAll();
+
+    for (int i = MRUDub.GetSize() - 1; i >= 0; i--) {
+        MRUDub.Remove(i);
+    }
+    MRUDub.WriteList();
+
+    // Empty the Windows "Recent" jump list
+    CComPtr<IApplicationDestinations> pDests;
+    HRESULT hr = pDests.CoCreateInstance(CLSID_ApplicationDestinations, nullptr, CLSCTX_INPROC_SERVER);
+    if (SUCCEEDED(hr)) {
+        pDests->RemoveAllDestinations();
+    }
+}
+
 void CAppSettings::SaveSettings(bool write_full_history /* = false */)
 {
     CMPlayerCApp* pApp = AfxGetMyApp();
@@ -867,6 +937,7 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTIONMENU, eCaptionMenuMode);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_HIDENAVIGATION, fHideNavigation);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTURESETTINGS, bHideCaptureSettings);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_CONTROLSTATE, nCS);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, iDefaultVideoSize);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_KEEPASPECTRATIO, fKeepAspectRatio);
@@ -886,7 +957,9 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_ONTOP, iOnTop);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_TRAYICON, fTrayIcon);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOZOOM, fRememberZoomLevel);
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR, nAutoFitFactor);
+    pApp->WriteProfileStringW(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR, NULL); //remove old form factor
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR_MIN, nAutoFitFactorMin);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR_MAX, nAutoFitFactorMax);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AFTER_PLAYBACK, static_cast<int>(eAfterPlayback));
 
     VERIFY(pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_HIDE_FULLSCREEN_CONTROLS, bHideFullscreenControls));
@@ -983,24 +1056,49 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLESPROVIDERS, strSubtitlesProviders);
 
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLEPATHS, strSubtitlePaths);
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_USEDEFAULTSUBTITLESSTYLE, fUseDefaultSubtitlesStyle);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_OVERRIDE_DEFAULT_STYLE, bSubtitleOverrideDefaultStyle);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_OVERRIDE_ALL_STYLES, bSubtitleOverrideAllStyles);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEAUDIOSWITCHER, fEnableAudioSwitcher);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEAUDIOTIMESHIFT, fAudioTimeShift);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOTIMESHIFT, iAudioTimeShift);
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_DOWNSAMPLETO441, fDownSampleTo441);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_CUSTOMCHANNELMAPPING, fCustomChannelMapping);
     pApp->WriteProfileBinary(IDS_R_SETTINGS, IDS_RS_SPEAKERTOCHANNELMAPPING, (BYTE*)pSpeakerToChannelMap, sizeof(pSpeakerToChannelMap));
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIONORMALIZE, fAudioNormalize);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOMAXNORMFACTOR, nAudioMaxNormFactor);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIONORMALIZERECOVER, fAudioNormalizeRecover);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOBOOST, nAudioBoost);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOBOOSTWARNED, bAudioBoostWarned);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SPEAKERCHANNELS, nSpeakerChannels);
 
     // Multi-monitor code
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_FULLSCREENMONITOR, CString(strFullScreenMonitorID));
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_FULLSCREENMONITORDEVICE, CString(strFullScreenMonitorDeviceName));
+
+    // Mouse
+    CStringW str;
+    str.Format(L"%u", nMouseLeftClick);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT, str);
+    str.Format(L"%u", nMouseLeftDblClick);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT_DBLCLICK, str);
+    str.Format(L"%u", nMouseRightClick);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_RIGHT, str);
+    str.Format(L"%u;%u;%u;%u", MouseMiddleClick.normal, MouseMiddleClick.ctrl, MouseMiddleClick.shift, MouseMiddleClick.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_MIDDLE, str);
+    str.Format(L"%u;%u;%u;%u", MouseX1Click.normal, MouseX1Click.ctrl, MouseX1Click.shift, MouseX1Click.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_X1, str);
+    str.Format(L"%u;%u;%u;%u", MouseX2Click.normal, MouseX2Click.ctrl, MouseX2Click.shift, MouseX2Click.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_X2, str);
+    str.Format(L"%u;%u;%u;%u", MouseWheelUp.normal, MouseWheelUp.ctrl, MouseWheelUp.shift, MouseWheelUp.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_UP, str);
+    str.Format(L"%u;%u;%u;%u", MouseWheelDown.normal, MouseWheelDown.ctrl, MouseWheelDown.shift, MouseWheelDown.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_DOWN, str);
+    str.Format(L"%u;%u;%u;%u", MouseWheelLeft.normal, MouseWheelLeft.ctrl, MouseWheelLeft.shift, MouseWheelLeft.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_LEFT, str);
+    str.Format(L"%u;%u;%u;%u", MouseWheelRight.normal, MouseWheelRight.ctrl, MouseWheelRight.shift, MouseWheelRight.rbtn);
+    pApp->WriteProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_RIGHT, str);
+
 
     // Prevent Minimize when in Fullscreen mode on non default monitor
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_PREVENT_MINIMIZE, fPreventMinimize);
@@ -1016,7 +1114,6 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     // Last Open Dir
     //pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_LAST_OPEN_DIR, strLastOpenDir);
 
-    // CASIMIR666 : new settings
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_D3DFULLSCREEN, fD3DFullscreen);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_COLOR_BRIGHTNESS, iBrightness);
@@ -1025,12 +1122,15 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_COLOR_SATURATION, iSaturation);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOWOSD, fShowOSD);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_CURRENT_TIME_OSD, fShowCurrentTimeInOSD);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_OSD_TRANSPARENCY, nOSDTransparency);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_OSD_BORDER, nOSDBorder);
+
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEEDLEDITOR, fEnableEDLEditor);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_LANGUAGE, language);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FASTSEEK, bFastSeek);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FASTSEEK_METHOD, eFastSeekMethod);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_CHAPTERS, fShowChapters);
-
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_LCD_SUPPORT, fLCDSupport);
 
@@ -1072,6 +1172,8 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOS, fRememberFilePos);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOSLONGER, iRememberPosForLongerThan);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOSAUDIO, bRememberPosForAudioFiles);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOS_PLAYLIST, bRememberExternalPlaylistPos);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOS_TRACK_SELECTION, bRememberTrackSelection);
 
     pApp->WriteProfileString(IDS_R_SETTINGS _T("\\") IDS_RS_PNSPRESETS, nullptr, nullptr);
     for (INT_PTR i = 0, j = m_pnspresets.GetCount(); i < j; i++) {
@@ -1087,10 +1189,11 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
         if (wc.IsModified()) {
             CString str;
             str.Format(_T("CommandMod%d"), i);
+            // mouse and mouseVirt are written twice for backwards compatibility with old versions
             CString str2;
             str2.Format(_T("%hu %hx %hx \"%S\" %d %hhu %u %hhu %hhu %hhu"),
                         wc.cmd, (WORD)wc.fVirt, wc.key, wc.rmcmd.GetString(),
-                        wc.rmrepcnt, wc.mouse, wc.appcmd, wc.mouseFS, wc.mouseVirt, wc.mouseFSVirt);
+                        wc.rmrepcnt, wc.mouse, wc.appcmd, wc.mouse, wc.mouseVirt, wc.mouseVirt);
             pApp->WriteProfileString(IDS_R_COMMANDS, str, str2);
             i++;
         }
@@ -1098,8 +1201,6 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_WINLIRC, fWinLirc);
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_WINLIRCADDR, strWinLircAddr);
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_UICE, fUIce);
-    pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_UICEADDR, strUIceAddr);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_GLOBALMEDIA, fGlobalMedia);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_JUMPDISTS, nJumpDistS);
@@ -1183,20 +1284,31 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_UPDATER_AUTO_CHECK, nUpdaterAutoCheck);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_UPDATER_DELAY, nUpdaterDelay);
 
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_NOTIFY_SKYPE, bNotifySkype);
-
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_JPEG_QUALITY, nJpegQuality);
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_COVER_ART, bEnableCoverArt);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_COVER_ART_SIZE_LIMIT, nCoverArtSizeLimit);
 
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_LOGGING, bEnableLogging);
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_USE_LEGACY_TOOLBAR, bUseLegacyToolbar);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_LOGGING, DebugLogMask);
 
     VERIFY(pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SUBTITLE_RENDERER,
                                  static_cast<int>(eSubtitleRenderer)));
 
-    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_DEFAULTTOOLBARSIZE, nDefaultToolbarSize);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_DEFAULTTOOLBARSIZE, nDefaultToolbarSize);
+
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION1, nToolbarAction1);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION2, nToolbarAction2);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION3, nToolbarAction3);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION4, nToolbarAction4);
+
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION1, nToolbarRightAction1);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION2, nToolbarRightAction2);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION3, nToolbarRightAction3);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION4, nToolbarRightAction4);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_TYPE, nToolbarType);
+    pApp->WriteProfileString(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_NAME, strToolbarName);
+    pApp->WriteProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_ALIGNMENT, nToolbarAlignment);
+
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SAVEIMAGE_POSITION, bSaveImagePosition);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SAVEIMAGE_CURRENTTIME, bSaveImageCurrentTime);
@@ -1247,13 +1359,17 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_FPS_STATUSBAR, bShowFPSInStatusbar);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_ABMARKS_STATUSBAR, bShowABMarksInStatusbar);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_VIDEOINFO_STATUSBAR, bShowVideoInfoInStatusbar);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_AUDIOFORMAT_STATUSBAR, bShowAudioFormatInStatusbar);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_ADD_LANGCODE_WHEN_SAVE_SUBTITLES, bAddLangCodeWhenSaveSubtitles);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_USE_TITLE_IN_RECENT_FILE_LIST, bUseTitleInRecentFileList);
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_RS_YDL_SUBS_PREFERENCE, sYDLSubsPreference);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_USE_AUTOMATIC_CAPTIONS, bUseAutomaticCaptions);
 
     pApp->WriteProfileString(IDS_R_SETTINGS, IDS_LAST_QUICKOPEN_PATH, lastQuickOpenPath);
-    pApp->WriteProfileString(IDS_R_SETTINGS, IDS_LAST_SAVEIMAGE_PATH, lastSaveImagePath);
+    pApp->WriteProfileString(IDS_R_SETTINGS, IDS_LAST_FILESAVECOPY_PATH, lastFileSaveCopyPath);
+    pApp->WriteProfileString(IDS_R_SETTINGS, IDS_LAST_FILEOPENDIR_PATH, lastFileOpenDirPath);
+    pApp->WriteProfileString(IDS_R_SETTINGS, IDS_EXTERNAL_PLAYLIST_PATH, externalPlayListPath);
+    
 
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_REDIRECT_OPEN_TO_APPEND_THRESHOLD, iRedirectOpenToAppendThreshold);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_FULLSCREEN_SEPARATE_CONTROLS, bFullscreenSeparateControls);
@@ -1261,16 +1377,70 @@ void CAppSettings::SaveSettings(bool write_full_history /* = false */)
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_STILL_VIDEO_DURATION, iStillVideoDuration);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_MOUSE_LEFTUP_DELAY, iMouseLeftUpDelay);
     pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_CAPTURE_DEINTERLACE, bCaptureDeinterlace);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_PAUSE_WHILE_DRAGGING_SEEKBAR, bPauseWhileDraggingSeekbar);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_CONFIRM_FILE_DELETE, bConfirmFileDelete);
+    pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_VOLUME_PERCENTAGE, bShowVolumePercentage);
 
-    if (fKeepHistory) {
-        if (write_full_history) {
-            MRU.SaveMediaHistory();
-        } else {
-            MRU.WriteCurrentEntry();
-        }
+    if (fKeepHistory && write_full_history) {
+        MRU.SaveMediaHistory();
     }
 
     pApp->FlushProfile();
+}
+
+void CAppSettings::PurgeMediaHistory(size_t maxsize) {
+    CStringW section = L"MediaHistory";
+    auto timeToHash = LoadHistoryHashes(section, L"LastUpdated");
+    size_t entries = timeToHash.size();
+    if (entries > maxsize) {
+        for (auto iter = timeToHash.rbegin(); iter != timeToHash.rend(); ++iter) {
+            if (entries > maxsize) {
+                PurgeExpiredHash(section, iter->second);
+                entries--;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+void CAppSettings::PurgePlaylistHistory(size_t maxsize) {
+    CStringW section = L"PlaylistHistory";
+    auto timeToHash = LoadHistoryHashes(section, L"LastUpdated");
+    size_t entries = timeToHash.size();
+    if (entries > maxsize) {
+        for (auto iter = timeToHash.rbegin(); iter != timeToHash.rend(); ++iter) {
+            if (entries > maxsize) {
+                PurgeExpiredHash(section, iter->second);
+                entries--;
+            } else {
+                break;
+            }
+        }
+    }
+}
+
+std::multimap<CStringW, CStringW> CAppSettings::LoadHistoryHashes(CStringW section, CStringW dateField) {
+    auto pApp = AfxGetMyApp();
+    auto hashes = pApp->GetSectionSubKeys(section);
+
+    std::multimap<CStringW, CStringW> timeToHash;
+    for (auto const& hash : hashes) {
+        CStringW lastOpened, subSection;
+        subSection.Format(L"%s\\%s", section, static_cast<LPCWSTR>(hash));
+        lastOpened = pApp->GetProfileStringW(subSection, dateField, L"0000-00-00T00:00:00.0Z");
+        if (!lastOpened.IsEmpty()) {
+            timeToHash.insert(std::pair<CStringW, CStringW>(lastOpened, hash));
+        }
+    }
+    return timeToHash;
+}
+
+void CAppSettings::PurgeExpiredHash(CStringW section, CStringW hash) {
+    auto pApp = AfxGetMyApp();
+    CStringW subSection;
+    subSection.Format(L"%s\\%s", section, static_cast<LPCWSTR>(hash));
+    pApp->WriteProfileString(subSection, nullptr, nullptr);
 }
 
 void CAppSettings::LoadExternalFilters(CAutoPtrList<FilterOverride>& filters, LPCTSTR baseKey /*= IDS_R_EXTERNAL_FILTERS*/)
@@ -1291,6 +1461,13 @@ void CAppSettings::LoadExternalFilters(CAutoPtrList<FilterOverride>& filters, LP
             f->type = FilterOverride::REGISTERED;
             f->dispname = CStringW(pApp->GetProfileString(key, _T("DisplayName")));
             f->name = pApp->GetProfileString(key, _T("Name"));
+            CString clsid_str = pApp->GetProfileString(key, _T("CLSID"));
+            if (clsid_str.IsEmpty() && f->dispname.GetLength() == 88 && f->dispname.Left(1) == L"@") {
+                clsid_str = f->dispname.Right(38);
+            }
+            if (clsid_str.GetLength() == 38) {
+                f->clsid = GUIDFromCString(clsid_str);
+            }
         } else if (j == 1) {
             f->type = FilterOverride::EXTERNAL;
             f->path = pApp->GetProfileString(key, _T("Path"));
@@ -1299,6 +1476,10 @@ void CAppSettings::LoadExternalFilters(CAutoPtrList<FilterOverride>& filters, LP
         } else {
             pApp->WriteProfileString(key, nullptr, 0);
             break;
+        }
+
+        if (IgnoreExternalFilter(f->clsid)) {
+            continue;
         }
 
         f->backup.RemoveAll();
@@ -1365,13 +1546,12 @@ void CAppSettings::SaveExternalFilters(CAutoPtrList<FilterOverride>& filters, LP
 
         pApp->WriteProfileInt(key, _T("SourceType"), (int)f->type);
         pApp->WriteProfileInt(key, _T("Enabled"), (int)!f->fDisabled);
+        pApp->WriteProfileString(key, _T("Name"), f->name);
+        pApp->WriteProfileString(key, _T("CLSID"), CStringFromGUID(f->clsid));
         if (f->type == FilterOverride::REGISTERED) {
             pApp->WriteProfileString(key, _T("DisplayName"), CString(f->dispname));
-            pApp->WriteProfileString(key, _T("Name"), f->name);
         } else if (f->type == FilterOverride::EXTERNAL) {
             pApp->WriteProfileString(key, _T("Path"), f->path);
-            pApp->WriteProfileString(key, _T("Name"), f->name);
-            pApp->WriteProfileString(key, _T("CLSID"), CStringFromGUID(f->clsid));
         }
         POSITION pos2 = f->backup.GetHeadPosition();
         for (unsigned int i = 0; pos2; i++) {
@@ -1464,6 +1644,7 @@ void CAppSettings::LoadSettings()
 
     eCaptionMenuMode = static_cast<MpcCaptionState>(pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTIONMENU, MODE_SHOWCAPTIONMENU));
     fHideNavigation = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_HIDENAVIGATION, FALSE);
+    bHideCaptureSettings = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_HIDECAPTURESETTINGS, FALSE);
     nCS = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_CONTROLSTATE, CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR);
     iDefaultVideoSize = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_DEFAULTVIDEOFRAME, DVS_FROMINSIDE);
     fKeepAspectRatio = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_KEEPASPECTRATIO, TRUE);
@@ -1490,7 +1671,7 @@ void CAppSettings::LoadSettings()
     strSubtitlesLanguageOrder = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLESLANGORDER);
     strAudiosLanguageOrder = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_AUDIOSLANGORDER);
     fBlockVSFilter = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_BLOCKVSFILTER, TRUE);
-    bBlockRDP = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_BLOCKRDP, FALSE);
+    bBlockRDP = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_BLOCKRDP, TRUE);
     fEnableWorkerThreadForOpening = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEWORKERTHREADFOROPENING, TRUE);
     fReportFailedPins = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_REPORTFAILEDPINS, TRUE);
     fAllowMultipleInst = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_MULTIINST, FALSE);
@@ -1499,7 +1680,12 @@ void CAppSettings::LoadSettings()
     iOnTop = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ONTOP, 0);
     fTrayIcon = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_TRAYICON, FALSE);
     fRememberZoomLevel = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOZOOM, TRUE);
-    nAutoFitFactor = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR, 75);
+    int tAutoFitFactor = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR, 0); //if found, old fit factor will be default for min/max
+    nAutoFitFactorMin = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR_MIN, tAutoFitFactor ? tAutoFitFactor : DEF_MIN_AUTOFIT_SCALE_FACTOR); //otherwise default min to DEF_MIN_AUTOFIT_SCALE_FACTOR
+    nAutoFitFactorMax = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUTOFITFACTOR_MAX, tAutoFitFactor ? tAutoFitFactor : DEF_MAX_AUTOFIT_SCALE_FACTOR); //otherwise default max to DEF_MAX_AUTOFIT_SCALE_FACTOR
+    nAutoFitFactorMin = std::max(std::min(nAutoFitFactorMin, nAutoFitFactorMax), MIN_AUTOFIT_SCALE_FACTOR);
+    nAutoFitFactorMax = std::min(std::max(nAutoFitFactorMin, nAutoFitFactorMax), MAX_AUTOFIT_SCALE_FACTOR);
+
     eAfterPlayback = static_cast<AfterPlayback>(pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AFTER_PLAYBACK, 0));
 
     bHideFullscreenControls = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_HIDE_FULLSCREEN_CONTROLS, TRUE);
@@ -1515,6 +1701,35 @@ void CAppSettings::LoadSettings()
     strFullScreenMonitorID = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_FULLSCREENMONITOR);
     strFullScreenMonitorDeviceName = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_FULLSCREENMONITORDEVICE);
 
+    // Mouse
+    CStringW str;
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT);
+    swscanf_s(str, L"%u", &nMouseLeftClick);
+    if (nMouseLeftClick != 0 && nMouseLeftClick != ID_PLAY_PLAYPAUSE && nMouseLeftClick != ID_VIEW_FULLSCREEN) {
+        nMouseLeftClick = ID_PLAY_PLAYPAUSE;
+    }
+
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_LEFT_DBLCLICK);
+    swscanf_s(str, L"%u", &nMouseLeftDblClick);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_RIGHT);
+    swscanf_s(str, L"%u", &nMouseRightClick);
+
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_MIDDLE);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseMiddleClick.normal, &MouseMiddleClick.ctrl, &MouseMiddleClick.shift, &MouseMiddleClick.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_X1);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseX1Click.normal, &MouseX1Click.ctrl, &MouseX1Click.shift, &MouseX1Click.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_BTN_X2);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseX2Click.normal, &MouseX2Click.ctrl, &MouseX2Click.shift, &MouseX2Click.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_UP);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseWheelUp.normal, &MouseWheelUp.ctrl, &MouseWheelUp.shift, &MouseWheelUp.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_DOWN);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseWheelDown.normal, &MouseWheelDown.ctrl, &MouseWheelDown.shift, &MouseWheelDown.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_LEFT);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseWheelLeft.normal, &MouseWheelLeft.ctrl, &MouseWheelLeft.shift, &MouseWheelLeft.rbtn);
+    str = pApp->GetProfileString(IDS_R_MOUSE, IDS_RS_MOUSE_WHEEL_RIGHT);
+    swscanf_s(str, L"%u;%u;%u;%u", &MouseWheelRight.normal, &MouseWheelRight.ctrl, &MouseWheelRight.shift, &MouseWheelRight.rbtn);
+
+
     // Prevent Minimize when in fullscreen mode on non default monitor
     fPreventMinimize = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_PREVENT_MINIMIZE, FALSE);
     bUseEnhancedTaskBar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ENHANCED_TASKBAR, TRUE);
@@ -1525,6 +1740,9 @@ void CAppSettings::LoadSettings()
     LOGFONT lf;
     GetMessageFont(&lf);
     strOSDFont = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_MPC_OSD_FONT, lf.lfFaceName);
+    if (strOSDFont.IsEmpty() || strOSDFont.GetLength() >= LF_FACESIZE) {
+        strOSDFont = lf.lfFaceName;
+    }
 
     // Associated types with icon or not...
     fAssociatedWithIcons = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ASSOCIATED_WITH_ICON, TRUE);
@@ -1536,7 +1754,7 @@ void CAppSettings::LoadSettings()
 
     // Auto-change fullscreen mode
     autoChangeFSMode.bEnabled = !!pApp->GetProfileInt(IDS_R_SETTINGS_FULLSCREEN_AUTOCHANGE_MODE, IDS_RS_FULLSCREEN_AUTOCHANGE_MODE_ENABLE, FALSE);
-    autoChangeFSMode.bApplyDefaultModeAtFSExit = !!pApp->GetProfileInt(IDS_R_SETTINGS_FULLSCREEN_AUTOCHANGE_MODE, IDS_RS_FULLSCREEN_AUTOCHANGE_MODE_APPLYDEFMODEATFSEXIT, TRUE);
+    autoChangeFSMode.bApplyDefaultModeAtFSExit = !!pApp->GetProfileInt(IDS_R_SETTINGS_FULLSCREEN_AUTOCHANGE_MODE, IDS_RS_FULLSCREEN_AUTOCHANGE_MODE_APPLYDEFMODEATFSEXIT, FALSE);
     autoChangeFSMode.bRestoreResAfterProgExit  = !!pApp->GetProfileInt(IDS_R_SETTINGS_FULLSCREEN_AUTOCHANGE_MODE, IDS_RS_FULLSCREEN_AUTOCHANGE_MODE_RESTORERESAFTEREXIT, TRUE);
     autoChangeFSMode.uDelay = pApp->GetProfileInt(IDS_R_SETTINGS_FULLSCREEN_AUTOCHANGE_MODE, IDS_RS_FULLSCREEN_AUTOCHANGE_MODE_DELAY, 0);
 
@@ -1568,7 +1786,7 @@ void CAppSettings::LoadSettings()
 
     fRememberWindowPos = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_REMEMBERWINDOWPOS, FALSE);
     fRememberWindowSize = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_REMEMBERWINDOWSIZE, FALSE);
-    CString str = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM);
+    str = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_PANSCANZOOM);
     if (_stscanf_s(str, _T("%lf,%lf"), &dZoomX, &dZoomY) == 2 &&
             dZoomX >= 0.196 && dZoomX <= 5.0 &&
             dZoomY >= 0.196 && dZoomY <= 5.0) {
@@ -1620,6 +1838,9 @@ void CAppSettings::LoadSettings()
     bUseFreeType = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_FREETYPE, FALSE);
     bUseMediainfoLoadFileDuration = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_MEDIAINFO_LOAD_FILE_DURATION, FALSE);
     bCaptureDeinterlace = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_CAPTURE_DEINTERLACE, FALSE);
+    bPauseWhileDraggingSeekbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_PAUSE_WHILE_DRAGGING_SEEKBAR, TRUE);
+    bConfirmFileDelete = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_CONFIRM_FILE_DELETE, TRUE);
+    bShowVolumePercentage = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_VOLUME_PERCENTAGE, TRUE);
 
     fClosedCaptions = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_CLOSEDCAPTIONS, FALSE);
     {
@@ -1688,11 +1909,12 @@ void CAppSettings::LoadSettings()
     }
     iVerticalAlignVideo = static_cast<verticalAlignVideoType>(tVertAlign);
 
-    strSubtitlesProviders = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLESPROVIDERS, _T("<|OpenSubtitles2|||1|0|><|podnapisi|||1|0|><|Napisy24|||0|0|>"));
+    strSubtitlesProviders = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLESPROVIDERS, _T("<|OpenSubtitles2|||0|0|><|podnapisi|||0|0|>"));
     strSubtitlePaths = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_SUBTITLEPATHS, DEFAULT_SUBTITLE_PATHS);
-    fUseDefaultSubtitlesStyle = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USEDEFAULTSUBTITLESSTYLE, FALSE);
+    bSubtitleOverrideDefaultStyle = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_OVERRIDE_DEFAULT_STYLE, FALSE);
+    bSubtitleOverrideAllStyles = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_OVERRIDE_ALL_STYLES, FALSE);
+
     fEnableAudioSwitcher = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEAUDIOSWITCHER, TRUE);
-    fDownSampleTo441 = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_DOWNSAMPLETO441, FALSE);
     fCustomChannelMapping = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_CUSTOMCHANNELMAPPING, FALSE);
 
     BOOL bResult = pApp->GetProfileBinary(IDS_R_SETTINGS, IDS_RS_SPEAKERTOCHANNELMAPPING, &ptr, &len);
@@ -1731,6 +1953,7 @@ void CAppSettings::LoadSettings()
     nAudioMaxNormFactor = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOMAXNORMFACTOR, 400);
     fAudioNormalizeRecover = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIONORMALIZERECOVER, TRUE);
     nAudioBoost = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOBOOST, 0);
+    bAudioBoostWarned = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_AUDIOBOOSTWARNED, FALSE);
 
     nSpeakerChannels = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SPEAKERCHANNELS, 2);
 
@@ -1763,6 +1986,8 @@ void CAppSettings::LoadSettings()
         m_pnspresets.Add(str2);
         str2.Format(IDS_SCALE_ULTRAWIDE, 0.5, 0.5, _235p1 / _4p3, _235p1 / _4p3);
         m_pnspresets.Add(str2);
+        m_pnspresets.Add(L"3D SBS > 2D,1.0,0.5,2.0,1.0");
+        m_pnspresets.Add(L"3D TB  > 2D,0.5,1.0,1.0,2.0");
     }
 
     for (int i = 0; i < wmcmds.GetCount(); i++) {
@@ -1776,10 +2001,11 @@ void CAppSettings::LoadSettings()
         wmcmd tmp;
         int n;
         int fVirt = 0;
+        BYTE ignore;
         if (5 > (n = _stscanf_s(str2, _T("%hu %x %hx %S %d %hhu %u %hhu %hhu %hhu"),
                                 &tmp.cmd, &fVirt, &tmp.key, tmp.rmcmd.GetBuffer(128), 128,
-                                &tmp.rmrepcnt, &tmp.mouse, &tmp.appcmd, &tmp.mouseFS,
-                                &tmp.mouseVirt, &tmp.mouseFSVirt))) {
+                                &tmp.rmrepcnt, &tmp.mouse, &tmp.appcmd, &ignore,
+                                &tmp.mouseVirt, &ignore))) {
             break;
         }
         tmp.rmcmd.ReleaseBuffer();
@@ -1797,14 +2023,8 @@ void CAppSettings::LoadSettings()
             if (n >= 7) {
                 wc.appcmd = tmp.appcmd;
             }
-            // If there is no distinct bindings for windowed and
-            // fullscreen modes we use the same for both.
-            wc.mouseFS = (n >= 8) ? tmp.mouseFS : wc.mouse;
-            if (n > 8) {
+            if (n >= 9) {
                 wc.mouseVirt = tmp.mouseVirt;
-            }
-            if (n > 9) {
-                wc.mouseFSVirt = tmp.mouseFSVirt;
             }
             wc.rmcmd = tmp.rmcmd.Trim('\"');
             wc.rmrepcnt = tmp.rmrepcnt;
@@ -1812,18 +2032,21 @@ void CAppSettings::LoadSettings()
     }
 
     CAtlArray<ACCEL> pAccel;
-    pAccel.SetCount(wmcmds.GetCount());
+    pAccel.SetCount(ACCEL_LIST_SIZE);
+    int accel_count = 0;
     POSITION pos = wmcmds.GetHeadPosition();
     for (int i = 0; pos; i++) {
-        pAccel[i] = wmcmds.GetNext(pos);
+        ACCEL x = wmcmds.GetNext(pos);
+        if (x.key > 0) {
+            pAccel[accel_count] = x;
+            accel_count++;
+        }
     }
-    hAccel = CreateAcceleratorTable(pAccel.GetData(), (int)pAccel.GetCount());
+    hAccel = CreateAcceleratorTable(pAccel.GetData(), accel_count);
 
     strWinLircAddr = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_WINLIRCADDR, _T("127.0.0.1:8765"));
     fWinLirc = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_WINLIRC, FALSE);
-    strUIceAddr = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_UICEADDR, _T("127.0.0.1:1234"));
-    fUIce = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_UICE, FALSE);
-    fGlobalMedia = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_GLOBALMEDIA, !IsWindows10OrGreater());
+    fGlobalMedia = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_GLOBALMEDIA, TRUE);
 
     nJumpDistS = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_JUMPDISTS, DEFAULT_JUMPDISTANCE_1);
     nJumpDistM = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_JUMPDISTM, DEFAULT_JUMPDISTANCE_2);
@@ -1909,7 +2132,6 @@ void CAppSettings::LoadSettings()
         }
     }
 
-    // CASIMIR666 : new settings
     fD3DFullscreen        = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_D3DFULLSCREEN, FALSE);
 
     iBrightness           = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_COLOR_BRIGHTNESS, 0);
@@ -1918,6 +2140,11 @@ void CAppSettings::LoadSettings()
     iSaturation           = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_COLOR_SATURATION, 0);
 
     fShowOSD              = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOWOSD, TRUE);
+    fShowCurrentTimeInOSD = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_CURRENT_TIME_OSD, FALSE);
+
+    nOSDTransparency      = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_OSD_TRANSPARENCY, 64);
+    nOSDBorder            = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_OSD_BORDER, 1);
+
     fEnableEDLEditor      = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ENABLEEDLEDITOR, FALSE);
     bFastSeek             = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_FASTSEEK, TRUE);
     eFastSeekMethod       = static_cast<decltype(eFastSeekMethod)>(
@@ -1977,6 +2204,8 @@ void CAppSettings::LoadSettings()
     if (iRememberPosForLongerThan < 0) {
         iRememberPosForLongerThan = 5;
     }
+    bRememberExternalPlaylistPos = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOS_PLAYLIST, TRUE);
+    bRememberTrackSelection = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_FILEPOS_TRACK_SELECTION, TRUE);
 
     // playback positions for last played DVDs
     fRememberDVDPos = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_DVDPOS, FALSE);
@@ -1994,8 +2223,6 @@ void CAppSettings::LoadSettings()
         nUpdaterDelay = 1;
     }
 
-    bNotifySkype = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_NOTIFY_SKYPE, FALSE);
-
     nJpegQuality = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_JPEG_QUALITY, 90);
     if (nJpegQuality < 20 || nJpegQuality > 100) {
         nJpegQuality = 90;
@@ -2004,13 +2231,32 @@ void CAppSettings::LoadSettings()
     bEnableCoverArt = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_COVER_ART, TRUE);
     nCoverArtSizeLimit = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_COVER_ART_SIZE_LIMIT, 600);
 
-    bEnableLogging = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_LOGGING, FALSE);
-    bUseLegacyToolbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_LEGACY_TOOLBAR, FALSE);
+    DebugLogMask = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_LOGGING, 0);
 
-    eSubtitleRenderer = static_cast<SubtitleRenderer>(pApp->GetProfileInt(IDS_R_SETTINGS,
-                                                      IDS_RS_SUBTITLE_RENDERER, static_cast<int>(SubtitleRenderer::INTERNAL)));
+    eSubtitleRenderer = static_cast<SubtitleRenderer>(pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SUBTITLE_RENDERER, static_cast<int>(SubtitleRenderer::INTERNAL)));
+    if (eSubtitleRenderer == SubtitleRenderer::RESERVED) {
+        eSubtitleRenderer = SubtitleRenderer::INTERNAL;
+        bRenderSSAUsingLibass = true;
+    }
 
-    nDefaultToolbarSize = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_DEFAULTTOOLBARSIZE, 24);
+    nDefaultToolbarSize = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_DEFAULTTOOLBARSIZE, 0);
+    if (nDefaultToolbarSize < 16) {
+        nDefaultToolbarSize = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_DEFAULTTOOLBARSIZE, 24); // old location
+    }
+
+    nToolbarAction1 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION1, 0);
+    nToolbarAction2 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION2, 0);
+    nToolbarAction3 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION3, 0);
+    nToolbarAction4 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARACTION4, 0);
+
+    nToolbarRightAction1 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION1, 0);
+    nToolbarRightAction2 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION2, 0);
+    nToolbarRightAction3 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION3, 0);
+    nToolbarRightAction4 = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBARRIGHTACTION4, 0);
+    nToolbarType = (TOOLBAR_TYPE)pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_TYPE, INTERNAL_TOOLBAR);
+    strToolbarName = pApp->GetProfileString(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_NAME, L"");
+    nToolbarAlignment = pApp->GetProfileInt(IDS_R_PLAYERTOOLBAR, IDS_RS_TOOLBAR_ALIGNMENT, 0);
+
 
     bSaveImagePosition = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SAVEIMAGE_POSITION, TRUE);
     bSaveImageCurrentTime = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SAVEIMAGE_CURRENTTIME, FALSE);
@@ -2036,7 +2282,7 @@ void CAppSettings::LoadSettings()
                                  pApp->GetProfileInt(IDS_R_SANEAR, IDS_RS_SANEAR_CROSSFEED_LEVEL,
                                                      SaneAudioRenderer::ISettings::CROSSFEED_LEVEL_CMOY));
 
-    sanear->SetIgnoreSystemChannelMixer(pApp->GetProfileInt(IDS_R_SANEAR, IDS_RS_SANEAR_IGNORE_SYSTEM_MIXER, TRUE));
+    sanear->SetIgnoreSystemChannelMixer(pApp->GetProfileInt(IDS_R_SANEAR, IDS_RS_SANEAR_IGNORE_SYSTEM_MIXER, FALSE));
 
     bUseYDL       = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_YDL, TRUE);
     iYDLMaxHeight = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_YDL_MAX_HEIGHT, 1440);
@@ -2052,24 +2298,27 @@ void CAppSettings::LoadSettings()
     bShowLangInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_LANG_STATUSBAR, FALSE);
     bShowFPSInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_FPS_STATUSBAR, FALSE);
     bShowABMarksInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_ABMARKS_STATUSBAR, FALSE);
-    bShowVideoInfoInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_VIDEOINFO_STATUSBAR, FALSE);
-
+    bShowVideoInfoInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_VIDEOINFO_STATUSBAR, TRUE);
+    bShowAudioFormatInStatusbar = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_SHOW_AUDIOFORMAT_STATUSBAR, TRUE);
+    
     bAddLangCodeWhenSaveSubtitles = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ADD_LANGCODE_WHEN_SAVE_SUBTITLES, FALSE);
     bUseTitleInRecentFileList = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_TITLE_IN_RECENT_FILE_LIST, TRUE);
     sYDLSubsPreference = pApp->GetProfileString(IDS_R_SETTINGS, IDS_RS_YDL_SUBS_PREFERENCE, _T(""));
     bUseAutomaticCaptions = !!pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_USE_AUTOMATIC_CAPTIONS, FALSE);
 
     lastQuickOpenPath = pApp->GetProfileString(IDS_R_SETTINGS, IDS_LAST_QUICKOPEN_PATH, L"");
-    lastSaveImagePath = pApp->GetProfileString(IDS_R_SETTINGS, IDS_LAST_SAVEIMAGE_PATH, L"");
+    lastFileSaveCopyPath = pApp->GetProfileString(IDS_R_SETTINGS, IDS_LAST_FILESAVECOPY_PATH, L"");
+    lastFileOpenDirPath = pApp->GetProfileString(IDS_R_SETTINGS, IDS_LAST_FILEOPENDIR_PATH, L"");
+    externalPlayListPath = pApp->GetProfileString(IDS_R_SETTINGS, IDS_EXTERNAL_PLAYLIST_PATH, L"");
 
     iRedirectOpenToAppendThreshold = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_REDIRECT_OPEN_TO_APPEND_THRESHOLD, 1000);
-    bFullscreenSeparateControls = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_FULLSCREEN_SEPARATE_CONTROLS, FALSE);
+    bFullscreenSeparateControls = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_FULLSCREEN_SEPARATE_CONTROLS, TRUE);
     bAlwaysUseShortMenu = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ALWAYS_USE_SHORT_MENU, FALSE);
     iStillVideoDuration = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_STILL_VIDEO_DURATION, 10);
     iMouseLeftUpDelay = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_RS_MOUSE_LEFTUP_DELAY, 0);
 
     if (bMPCTheme) {
-        CMPCTheme::InitializeColors(eModernThemeMode);
+        CMPCTheme::InitializeColors();
     }
     // GUI theme can be used now
     static_cast<CMPlayerCApp*>(AfxGetApp())->m_bThemeLoaded = bMPCTheme;
@@ -2323,6 +2572,7 @@ void CAppSettings::ParseCommandLine(CAtlList<CString>& cmdln)
     ZeroMemory(&DVDPosition, sizeof(DVDPosition));
     iAdminOption = 0;
     sizeFixedWindow.SetSize(0, 0);
+    fixedWindowPosition = NO_FIXED_POSITION;
     iMonitor = 0;
     strPnSPreset.Empty();
 
@@ -2422,13 +2672,22 @@ void CAppSettings::ParseCommandLine(CAtlList<CString>& cmdln)
                 nCLSwitches |= CLSW_ADMINOPTION;
                 iAdminOption = _ttoi(cmdln.GetNext(pos));
             } else if (sw == _T("slave") && pos) {
-                nCLSwitches |= CLSW_SLAVE;
-                hMasterWnd = (HWND)IntToPtr(_ttoi(cmdln.GetNext(pos)));
+                HWND slavewnd = (HWND)IntToPtr(_ttoi(cmdln.GetNext(pos)));
+                if (slavewnd != nullptr && ::IsWindow(slavewnd)) {
+                    nCLSwitches |= CLSW_SLAVE;
+                    hMasterWnd = slavewnd;
+                } else {
+                    ASSERT(false);
+                }
             } else if (sw == _T("fixedsize") && pos) {
                 CAtlList<CString> sl;
-                Explode(cmdln.GetNext(pos), sl, ',', 2);
-                if (sl.GetCount() == 2) {
-                    sizeFixedWindow.SetSize(_ttol(sl.GetHead()), _ttol(sl.GetTail()));
+                // Optional arguments for the main window's position
+                Explode(cmdln.GetNext(pos), sl, ',', 4);
+                if (sl.GetCount() == 4) {
+                    fixedWindowPosition.SetPoint(_ttol(sl.GetAt(sl.FindIndex(2))), _ttol(sl.GetAt(sl.FindIndex(3))) );
+                }
+                if (sl.GetCount() >= 2) {
+                    sizeFixedWindow.SetSize(_ttol(sl.GetAt(sl.FindIndex(0))), _ttol(sl.GetAt(sl.FindIndex(1))) );
                     if (sizeFixedWindow.cx > 0 && sizeFixedWindow.cy > 0) {
                         nCLSwitches |= CLSW_FIXEDSIZE;
                     }
@@ -2492,6 +2751,8 @@ void CAppSettings::ParseCommandLine(CAtlList<CString>& cmdln)
                 abRepeat.positionA = 10000i64 * ConvertTimeToMSec(cmdln.GetNext(pos));
             } else if (sw == L"ab_end" && pos) {
                 abRepeat.positionB = 10000i64 * ConvertTimeToMSec(cmdln.GetNext(pos));
+            } else if (sw == L"thumbnails") {
+                nCLSwitches |= CLSW_THUMBNAILS | CLSW_NEW;
             } else {
                 nCLSwitches |= CLSW_HELP | CLSW_UNRECOGNIZEDSWITCH;
             }
@@ -2747,6 +3008,7 @@ CStringW getRFEHash(RecentFileEntry &r) {
     }
 }
 
+/*
 void CAppSettings::CRecentFileListWithMoreInfo::Remove(size_t nIndex) {
     if (nIndex >= 0 && nIndex < rfe_array.GetCount()) {
         auto pApp = AfxGetMyApp();
@@ -2762,6 +3024,7 @@ void CAppSettings::CRecentFileListWithMoreInfo::Remove(size_t nIndex) {
         current_rfe_hash.Empty();
     }
 }
+*/
 
 void CAppSettings::CRecentFileListWithMoreInfo::Add(LPCTSTR fn) {
     RecentFileEntry r;
@@ -3123,23 +3386,29 @@ bool CAppSettings::CRecentFileListWithMoreInfo::LoadMediaHistoryEntry(CStringW h
 
 void CAppSettings::CRecentFileListWithMoreInfo::ReadMediaHistory() {
     auto pApp = AfxGetMyApp();
-    std::list<CStringW> hashes = pApp->GetSectionSubKeys(m_section);
+
+    int lastAddedStored = pApp->GetProfileIntW(m_section, L"LastAdded", 0);
+    if (lastAddedStored != 0 && lastAddedStored == rfe_last_added || rfe_last_added == 1) {
+        return;
+    }
+    listModifySequence++;
 
     size_t maxsize = AfxGetAppSettings().fKeepHistory ? m_maxSize : 0;
-    if (hashes.empty() && maxsize > 0) {
-        MigrateLegacyHistory();
-        hashes = pApp->GetSectionSubKeys(m_section);
-    }
 
-    std::multimap<CStringW, CStringW> timeToHash;
-    for (auto const& hash : hashes) {
-        CStringW lastOpened, subSection;
-        subSection.Format(L"%s\\%s", m_section, static_cast<LPCWSTR>(hash));
-        lastOpened = pApp->GetProfileStringW(subSection, L"LastOpened");
-        if (!lastOpened.IsEmpty()) {
-            timeToHash.insert(std::pair<CStringW, CStringW>(lastOpened, hash));
+    std::list<CStringW> hashes = pApp->GetSectionSubKeys(m_section);
+
+    if (hashes.empty()) {
+        if (maxsize > 0) {
+            MigrateLegacyHistory();
+            hashes = pApp->GetSectionSubKeys(m_section);
+        } else {
+            rfe_last_added = 1;
+            rfe_array.RemoveAll();
+            return;
         }
     }
+
+    auto timeToHash = CAppSettings::LoadHistoryHashes(m_section, L"LastOpened");
 
     rfe_array.RemoveAll();
     int entries = 0;
@@ -3156,12 +3425,20 @@ void CAppSettings::CRecentFileListWithMoreInfo::ReadMediaHistory() {
             }
         }
         if (purge_rfe) { //purge entry
-            CStringW subSection;
-            subSection.Format(L"%s\\%s", m_section, static_cast<LPCWSTR>(hash));
-            pApp->WriteProfileString(subSection, nullptr, nullptr);
+            CAppSettings::PurgeExpiredHash(m_section, hash);
         }
     }
     rfe_array.FreeExtra();
+
+    if (lastAddedStored == 0 && m_maxSize > 0) {
+        rfe_last_added = 1; // history read, but nothing new added yet
+        pApp->WriteProfileInt(m_section, L"LastAdded", rfe_last_added);
+    } else {
+        rfe_last_added = lastAddedStored;
+    }
+
+    // The playlist history size is not managed elsewhere
+    CAppSettings::PurgePlaylistHistory(maxsize);
 }
 
 void CAppSettings::CRecentFileListWithMoreInfo::WriteMediaHistoryAudioIndex(RecentFileEntry& r) {
@@ -3207,7 +3484,12 @@ void CAppSettings::CRecentFileListWithMoreInfo::WriteMediaHistoryEntry(RecentFil
 
     CStringW subSection, t;
     subSection.Format(L"%s\\%s", m_section, static_cast<LPCWSTR>(r.hash));
-    pApp->WriteProfileStringW(subSection, L"Filename", r.fns.GetHead());
+
+    CString storedFilename = pApp->GetProfileStringW(subSection, L"Filename", L"");
+    bool isNewEntry = storedFilename.IsEmpty();
+    if (isNewEntry || storedFilename != r.fns.GetHead()) {
+        pApp->WriteProfileStringW(subSection, L"Filename", r.fns.GetHead());
+    }
 
     if (r.fns.GetCount() > 1) {
         int k = 2;
@@ -3275,12 +3557,17 @@ void CAppSettings::CRecentFileListWithMoreInfo::WriteMediaHistoryEntry(RecentFil
         pApp->WriteProfileStringW(subSection, L"SubtitleTrackIndex", nullptr);
     }
 
-    if (updateLastOpened || r.lastOpened.IsEmpty()) {
+    if (updateLastOpened || isNewEntry || r.lastOpened.IsEmpty()) {
         auto now = std::chrono::system_clock::now();
-        auto nowISO = date::format<wchar_t>(L"%FT%TZ", date::floor<std::chrono::microseconds>(now));
+        auto nowISO = date::format<wchar_t>(L"%FT%TZ", date::floor<std::chrono::milliseconds>(now));
         r.lastOpened = CStringW(nowISO.c_str());
+        pApp->WriteProfileStringW(subSection, L"LastOpened", r.lastOpened);
+        if (isNewEntry) {
+            rfe_last_added = (int)std::chrono::time_point_cast<std::chrono::seconds>(now).time_since_epoch().count();
+            pApp->WriteProfileInt(m_section, L"LastAdded", rfe_last_added);
+        }
     }
-    pApp->WriteProfileStringW(subSection, L"LastOpened", r.lastOpened);
+    listModifySequence++;
 }
 
 void CAppSettings::CRecentFileListWithMoreInfo::SaveMediaHistory() {
@@ -3307,8 +3594,22 @@ void CAppSettings::CRecentFileListWithMoreInfo::SetSize(size_t nSize) {
     m_maxSize = nSize;
     if (rfe_array.GetCount() > m_maxSize) {
         rfe_array.SetCount(m_maxSize);
+        PurgeMediaHistory(m_maxSize);
+        PurgePlaylistHistory(m_maxSize);
+        // to force update of recent files menu
+        listModifySequence++;
     }
     rfe_array.FreeExtra();
+
+    if (nSize == 0) {
+        current_rfe_hash.Empty();
+    }
+}
+
+void CAppSettings::CRecentFileListWithMoreInfo::RemoveAll() {
+    size_t max = m_maxSize;
+    SetSize(0);
+    m_maxSize = max;
 }
 
 bool CAppSettings::IsVSFilterInstalled()
@@ -3316,7 +3617,7 @@ bool CAppSettings::IsVSFilterInstalled()
     return IsCLSIDRegistered(CLSID_VSFilter);
 }
 
-void CAppSettings::UpdateSettings()
+void CAppSettings::MigrateSettings()
 {
     auto pApp = AfxGetMyApp();
     ASSERT(pApp);
@@ -3506,7 +3807,7 @@ void CAppSettings::UpdateSettings()
 
             if (bSetDefault) {
                 autoChangeFSMode.bEnabled = false;
-                autoChangeFSMode.bApplyDefaultModeAtFSExit = true;
+                autoChangeFSMode.bApplyDefaultModeAtFSExit = false;
                 autoChangeFSMode.modes.clear();
             }
             autoChangeFSMode.bRestoreResAfterProgExit = !!pApp->GetProfileInt(IDS_R_SETTINGS, _T("RestoreResAfterExit"), TRUE);
@@ -3553,6 +3854,30 @@ void CAppSettings::UpdateSettings()
             }
         [[fallthrough]];
         default:
+            pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_R_VERSION, 8);
+    }
+}
+
+void CAppSettings::UpdateSettings()
+{
+    auto pApp = AfxGetMyApp();
+
+    UINT version = pApp->GetProfileInt(IDS_R_SETTINGS, IDS_R_VERSION, 0);
+    if (version >= APPSETTINGS_VERSION) {
+        return; // Nothing to update
+    }
+
+    switch (version) {
+        case 8:
+            // enable all internal filters
+            for (int f = 0; f < SRC_LAST; f++) {
+                SrcFilters[f] = true;
+            }
+            for (int f = 0; f < TRA_LAST; f++) {
+                TraFilters[f] = true;
+            }
+            [[fallthrough]];
+        default:
             pApp->WriteProfileInt(IDS_R_SETTINGS, IDS_R_VERSION, APPSETTINGS_VERSION);
     }
 }
@@ -3564,7 +3889,45 @@ CRenderersData* GetRenderersData() {
 }
 
 CRenderersSettings& GetRenderersSettings() {
-    return AfxGetAppSettings().m_RenderersSettings;
+    auto& s = AfxGetAppSettings();
+    if (s.m_RenderersSettings.subPicQueueSettings.nSize > 0) {
+        // queue does not work properly with libass
+        if (s.bRenderSSAUsingLibass || s.bRenderSRTUsingLibass) {
+            s.m_RenderersSettings.subPicQueueSettings.nSize = 0;
+        }
+    }
+    return s.m_RenderersSettings;
+}
+
+void CAppSettings::SavePlayListPosition(CStringW playlistPath, UINT position) {
+    auto pApp = AfxGetMyApp();
+    ASSERT(pApp);
+
+    auto hash = getRFEHash(playlistPath);
+
+    CStringW subSection, t;
+    subSection.Format(L"%s\\%s", L"PlaylistHistory", static_cast<LPCWSTR>(hash));
+    pApp->WriteProfileInt(subSection, L"Position", position);
+
+    auto now = std::chrono::system_clock::now();
+    auto nowISO = date::format<wchar_t>(L"%FT%TZ", date::floor<std::chrono::microseconds>(now));
+    CStringW lastUpdated = CStringW(nowISO.c_str());
+    pApp->WriteProfileStringW(subSection, L"LastUpdated", lastUpdated);
+}
+
+UINT CAppSettings::GetSavedPlayListPosition(CStringW playlistPath) {
+    auto pApp = AfxGetMyApp();
+    ASSERT(pApp);
+
+    auto hash = getRFEHash(playlistPath);
+
+    CStringW subSection, t;
+    subSection.Format(L"%s\\%s", L"PlaylistHistory", static_cast<LPCWSTR>(hash));
+    UINT position = pApp->GetProfileIntW(subSection, L"Position", -1);
+    if (position != (UINT)-1) {
+        return position;
+    }
+    return 0;
 }
 
 // SubRendererSettings.h
@@ -3574,7 +3937,8 @@ SubRendererSettings GetSubRendererSettings() {
     const auto& s = AfxGetAppSettings();
     SubRendererSettings srs;
     srs.defaultStyle = s.subtitlesDefStyle;
-    srs.overrideDefaultStyle = s.fUseDefaultSubtitlesStyle;
+    srs.overrideDefaultStyle = s.bSubtitleOverrideDefaultStyle || s.bSubtitleOverrideAllStyles;
+    srs.overrideAllStyles = s.bSubtitleOverrideAllStyles;
 #if USE_LIBASS
     srs.renderSSAUsingLibass = s.bRenderSSAUsingLibass;
     srs.renderSRTUsingLibass = s.bRenderSRTUsingLibass;

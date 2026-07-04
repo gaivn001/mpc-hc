@@ -6,13 +6,14 @@
 # accma2, 2020
 # Astro_Corp, 2020
 # Oliver Hattshire <hattshire@gmail.com>, 2021
+# Alex Covarrubias, 2025
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-03 23:11:00+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Oliver Hattshire <hattshire@gmail.com>, 2021\n"
+"Last-Translator: Alex Covarrubias, 2025\n"
 "Language-Team: Spanish (https://app.transifex.com/mpchc/teams/106126/es/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -183,10 +184,6 @@ msgstr "&200%"
 msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
 msgstr "&Auto ajuste"
-
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "Auto ajustar (si es más &grande)"
 
 msgctxt "POPUP"
 msgid "R&enderer Settings"
@@ -446,7 +443,7 @@ msgstr "&Corregir diferencia de AR monitor/escritorio"
 
 msgctxt "POPUP"
 msgid "P&nS Frame Adjust"
-msgstr ""
+msgstr "Ajuste Fotograma PnS"
 
 msgctxt "ID_VIEW_INCSIZE"
 msgid "&Increase Size"
@@ -616,6 +613,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
 msgstr "1.50 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1.75 x"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
 msgstr "2.00 x"
@@ -636,6 +637,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
 msgstr "8.00 x"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23.976 fps"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
 msgstr "24 fps"
@@ -643,6 +648,10 @@ msgstr "24 fps"
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
 msgstr "25 fps"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59.94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"

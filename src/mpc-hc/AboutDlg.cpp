@@ -31,6 +31,8 @@
 #include "PathUtils.h"
 #include "VersionInfo.h"
 #include <VersionHelpers.h>
+#include "Monitors.h"
+
 
 /////////////////////////////////////////////////////////////////////////////
 // CAboutDlg dialog used for App About
@@ -58,62 +60,23 @@ BOOL CAboutDlg::OnInitDialog()
     m_icon.SetIcon((HICON)LoadImage(AfxGetInstanceHandle(), MAKEINTRESOURCE(IDR_MAINFRAME), IMAGE_ICON, 48, 48, LR_SHARED));
 
     m_appname = _T("MPC-HC");
-    if (VersionInfo::IsNightly() || VersionInfo::Is64Bit()) {
-        m_appname += _T(" (");
-    }
-    if (VersionInfo::IsNightly()) {
-        m_appname += VersionInfo::GetNightlyWord();
-    }
-    if (VersionInfo::IsNightly() && VersionInfo::Is64Bit()) {
-        m_appname += _T(", ");
-    }
     if (VersionInfo::Is64Bit()) {
-        m_appname += _T("64-bit");
+        m_appname += _T(" (64-bit)");
     }
-    if (VersionInfo::IsNightly() || VersionInfo::Is64Bit()) {
-        m_appname += _T(")");
-    }
-
 #ifdef MPCHC_LITE
-    m_appname += _T(" Lite");
+    m_appname += _T(" (Lite)");
+#endif
+#ifdef _DEBUG
+    m_appname += _T(" (Debug)");
 #endif
 
     m_homepage.Format(_T("<a>%s</a>"), WEBSITE_URL);
 
+    CString copyright;
+    copyright.Format(ResStr(IDS_ABOUT_COPYRIGHT), ResStr(IDS_ABOUT_COPYRIGHT_YEAR).GetString());
+    SetDlgItemText(IDC_AUTHORS_LINK, copyright);
+
     m_strBuildNumber = VersionInfo::GetFullVersionString();
-
-#if defined(__INTEL_COMPILER)
-#if (__INTEL_COMPILER >= 1210)
-    m_MPCCompiler = _T("ICL ") MAKE_STR(__INTEL_COMPILER) _T(" Build ") MAKE_STR(__INTEL_COMPILER_BUILD_DATE);
-#else
-#error Compiler is not supported!
-#endif
-#elif defined(_MSC_VER)
-#if (_MSC_VER > 1800)
-    m_MPCCompiler.Format(_T("MSVC v%.2d.%.2d.%.5d"), _MSC_VER / 100, _MSC_VER % 100, _MSC_FULL_VER % 100000);
-    #if _MSC_BUILD
-    m_MPCCompiler.AppendFormat(_T(".%.2d"), _MSC_BUILD);
-    #endif
-#else
-#error Compiler is not supported!
-#endif
-#else
-#error Please add support for your compiler
-#endif
-
-#if (__AVX2__)
-    m_MPCCompiler += _T(" (AVX2)");
-#elif (__AVX__)
-    m_MPCCompiler += _T(" (AVX)");
-#elif (__SSSE3__)
-    m_MPCCompiler += _T(" (SSSE3)");
-#elif (__SSE3__)
-    m_MPCCompiler += _T(" (SSE3)");
-#endif
-
-#ifdef _DEBUG
-    m_MPCCompiler += _T(" Debug");
-#endif
 
     m_LAVFilters.Format(IDS_STRING_COLON, _T("LAV Filters"));
 #ifndef MPCHC_LITE
@@ -133,9 +96,11 @@ BOOL CAboutDlg::OnInitDialog()
 
     if (osVersion.dwMajorVersion == 10 && osVersion.dwMinorVersion == 0) {
         if (IsWindowsServer()) {
-            if (osVersion.dwBuildNumber > 20348) {
+            if (osVersion.dwBuildNumber > 26100) {
                 m_OSName = _T("Windows Server");
-            } else if (osVersion.dwBuildNumber == 20348) {
+            } else if (osVersion.dwBuildNumber == 26100) {
+                m_OSName = _T("Windows Server 2025");
+            } else if (osVersion.dwBuildNumber >= 20348) {
                 m_OSName = _T("Windows Server 2022");
             } else if (osVersion.dwBuildNumber >= 19042) {
                 m_OSName = _T("Windows Server, version 20H2");
@@ -151,14 +116,22 @@ BOOL CAboutDlg::OnInitDialog()
                 m_OSName = _T("Windows Server 2016");
             }
         } else {
-            if (osVersion.dwBuildNumber > 22631) {
+            if (osVersion.dwBuildNumber > 28000) {
                 m_OSName = _T("Windows 11");
+            } else if (osVersion.dwBuildNumber == 28000) {
+                m_OSName = _T("Windows 11 (Build 26H1)");
+            } else if (osVersion.dwBuildNumber == 26200) {
+                m_OSName = _T("Windows 11 (Build 25H2)");
+            } else if (osVersion.dwBuildNumber == 26100) {
+                m_OSName = _T("Windows 11 (Build 24H2)");
             } else if (osVersion.dwBuildNumber == 22631) {
                 m_OSName = _T("Windows 11 (Build 23H2)");
-            } else if (osVersion.dwBuildNumber >= 22621) {
+            } else if (osVersion.dwBuildNumber == 22621) {
                 m_OSName = _T("Windows 11 (Build 22H2)");
-            } else if (osVersion.dwBuildNumber >= 22000) {
+            } else if (osVersion.dwBuildNumber == 22000) {
                 m_OSName = _T("Windows 11 (Build 21H2)");
+            } else if (osVersion.dwBuildNumber >= 20000) {
+                m_OSName = _T("Windows 11");
             } else if (osVersion.dwBuildNumber >= 19046) {
                 m_OSName = _T("Windows 10");
             } else if (osVersion.dwBuildNumber == 19045) {
@@ -256,7 +229,6 @@ void CAboutDlg::DoDataExchange(CDataExchange* pDX)
     DDX_Text(pDX, IDC_STATIC1, m_appname);
     DDX_Text(pDX, IDC_HOMEPAGE_LINK, m_homepage);
     DDX_Text(pDX, IDC_VERSION, m_strBuildNumber);
-    DDX_Text(pDX, IDC_MPC_COMPILER, m_MPCCompiler);
     DDX_Text(pDX, IDC_STATIC5, m_LAVFilters);
 #ifndef MPCHC_LITE
     DDX_Text(pDX, IDC_LAVFILTERS_VERSION, m_LAVFiltersVersion);
@@ -286,7 +258,6 @@ void CAboutDlg::OnCopyToClipboard()
     info += CString(_T('-'), m_appname.GetLength()) + _T("\r\n\r\n");
     info += _T("Build information:\r\n");
     info += _T("    Version:            ") + m_strBuildNumber + _T("\r\n");
-    info += _T("    Compiler:           ") + m_MPCCompiler + _T("\r\n");
     info += _T("    Build date:         ") + m_buildDate + _T("\r\n\r\n");
 #ifndef MPCHC_LITE
     info += _T("LAV Filters:\r\n");
@@ -336,6 +307,47 @@ void CAboutDlg::OnCopyToClipboard()
         }
         pD3D9->Release();
     }
+
+    auto &s = AfxGetAppSettings();
+    CMonitors monitors;
+
+    CStringW currentMonitorName;
+    monitors.GetNearestMonitor(AfxGetMainWnd()).GetName(currentMonitorName);
+
+    CMonitor fullscreenMonitor = monitors.GetMonitor(s.strFullScreenMonitorID, s.strFullScreenMonitorDeviceName);
+
+    for (int i = 0; i < monitors.GetCount(); i++) {
+        CMonitor monitor = monitors.GetMonitor(i);
+
+        if (monitor.IsMonitor()) {
+            CStringW displayName, deviceName;
+            monitor.GetNames(displayName, deviceName);
+            CStringW str = displayName;
+
+            if (!deviceName.IsEmpty()) {
+                str.Append(L" - " + deviceName);
+            }
+
+            int bpp = monitor.GetBitsPerPixel();
+            CRect mr;
+            monitor.GetMonitorRect(mr);
+            int dpi = DpiHelper::GetDPIForMonitor(monitor);
+            CString dpis;
+            if (dpi > 0) {
+                dpis.Format(L" %i DPI", dpi);
+            }
+            str.AppendFormat(L" [%ix%i %i-bit%s]", mr.Width(), mr.Height(), bpp, dpis.GetString());
+            if (displayName == currentMonitorName) {
+                str.AppendFormat(L" - [%s]", ResStr(IDS_FULLSCREENMONITOR_CURRENT).GetString());
+            }
+            info.AppendFormat(L"    Monitor:            %s\r\n", str.GetString());
+        }
+    }
+    info += _T("\r\nText:\r\n");
+    double textScaleFactor = DpiHelper::GetTextScaleFactor();
+    info.AppendFormat(L"    Scale Factor:       %f\r\n", textScaleFactor);
+    int cp = GetACP();
+    info.AppendFormat(L"    Ansi Codepage:      %i\r\n", cp);
 
     CClipboard clipboard(this);
     VERIFY(clipboard.SetText(info));

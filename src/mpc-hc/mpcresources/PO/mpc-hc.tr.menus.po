@@ -4,14 +4,14 @@
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
 # Ali Kömesöğütlü <byzlo685@gmail.com>, 2020
-# Mücahid Aksel <mucahidaksel@gmail.com>, 2023
+# Mücahid Aksel <mucahidaksel@gmail.com>, 2025
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-19 23:27:04+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Mücahid Aksel <mucahidaksel@gmail.com>, 2023\n"
+"Last-Translator: Mücahid Aksel <mucahidaksel@gmail.com>, 2025\n"
 "Language-Team: Turkish (https://app.transifex.com/mpchc/teams/106126/tr/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -25,27 +25,27 @@ msgstr "&Dosya"
 
 msgctxt "ID_FILE_OPENQUICK"
 msgid "&Quick Open File..."
-msgstr "&Hızlı Dosya Aç..."
+msgstr "&Tez dosya aç..."
 
 msgctxt "ID_FILE_OPENMEDIA"
 msgid "&Open File/URL..."
-msgstr "Dosya/URL  &Aç..."
+msgstr "Dosya/URL &aç..."
 
 msgctxt "ID_FILE_OPENDVDBD"
 msgid "Open &DVD/BD..."
-msgstr "&DVD/BD Aç..."
+msgstr "&DVD/Blu-ray aç..."
 
 msgctxt "ID_FILE_OPENDEVICE"
 msgid "Open De&vice..."
-msgstr "A&ygıt Aç..."
+msgstr "A&ygıt aç..."
 
 msgctxt "ID_FILE_OPENDIRECTORY"
 msgid "Open Dir&ectory..."
-msgstr "Diz&in Aç..."
+msgstr "Di&zin aç..."
 
 msgctxt "ID_FILE_OPENDISC"
 msgid "O&pen Disc"
-msgstr "Diski aç"
+msgstr "Di&ski aç"
 
 msgctxt "ID_RECENT_FILES"
 msgid "Recent &Files"
@@ -57,39 +57,39 @@ msgstr "&Kapat"
 
 msgctxt "ID_FILE_SAVE_COPY"
 msgid "&Save a Copy..."
-msgstr "K&opya Kaydet..."
+msgstr "K&opya kaydet..."
 
 msgctxt "ID_FILE_SAVE_IMAGE"
 msgid "Save &Image..."
-msgstr "Re&sim Kaydet..."
+msgstr "&Resim kaydet..."
 
 msgctxt "ID_FILE_SAVE_THUMBNAILS"
 msgid "Save &Thumbnails..."
-msgstr "Küçük &Resim Kaydet..."
+msgstr "K&üçük resim kaydet..."
 
 msgctxt "POPUP"
 msgid "S&ubtitles"
-msgstr "A&ltyazılar"
+msgstr "A&ltyazı"
 
 msgctxt "ID_FILE_SUBTITLES_LOAD"
 msgid "&Load Subtitles..."
-msgstr "&Altyazı Aç..."
+msgstr "&Altyazı aç..."
 
 msgctxt "ID_FILE_SUBTITLES_SAVE"
 msgid "Save S&ubtitles..."
-msgstr "Altyazı K&aydet.."
+msgstr "Altyazı &kaydet..."
 
 msgctxt "ID_FILE_SUBTITLES_DOWNLOAD"
 msgid "&Download Subtitles..."
-msgstr "&Altyazı İndir..."
+msgstr "Altyazı in&dir..."
 
 msgctxt "ID_FILE_PROPERTIES"
 msgid "P&roperties"
-msgstr "Ö&zellikler"
+msgstr "&Özellikler"
 
 msgctxt "ID_FILE_OPEN_LOCATION"
 msgid "Open File &Location"
-msgstr "Dosya konumunu aç"
+msgstr "Dosya kon&umunu aç"
 
 msgctxt "ID_FILE_EXIT"
 msgid "E&xit"
@@ -105,7 +105,7 @@ msgstr "Başlık && Menü"
 
 msgctxt "ID_VIEW_SEEKER"
 msgid "See&k Bar"
-msgstr "İlerle&me Çubuğu"
+msgstr "İzle&m çubuğu"
 
 msgctxt "ID_VIEW_CONTROLS"
 msgid "&Controls"
@@ -125,39 +125,39 @@ msgstr "Du&rum"
 
 msgctxt "ID_VIEW_SUBRESYNC"
 msgid "Su&bresync"
-msgstr "Altyazı Eşzamanla"
+msgstr "Altyazı eşzamanla"
 
 msgctxt "ID_VIEW_PLAYLIST"
 msgid "Pla&ylist"
-msgstr "Oyna&tma Listesi"
+msgstr "Oynatma &listesi"
 
 msgctxt "ID_VIEW_CAPTURE"
 msgid "Captu&re"
-msgstr "Ekran &Yakalama"
+msgstr "Kaydetme paneli"
 
 msgctxt "ID_VIEW_NAVIGATION"
 msgid "Na&vigation"
-msgstr "Yö&nlendirme"
+msgstr "Gezinti"
 
 msgctxt "POPUP"
 msgid "&Presets..."
-msgstr "&Oynatıcı Ayrıntıları..."
+msgstr "Arayüz ayrıntısı..."
 
 msgctxt "ID_VIEW_PRESETS_MINIMAL"
 msgid "&Minimal"
-msgstr "Minimal"
+msgstr "Yalın"
 
 msgctxt "ID_VIEW_PRESETS_COMPACT"
 msgid "&Compact"
-msgstr "Kompakt"
+msgstr "Dertop"
 
 msgctxt "ID_VIEW_PRESETS_NORMAL"
 msgid "&Normal"
-msgstr "Normal"
+msgstr "&Normal"
 
 msgctxt "ID_VIEW_FULLSCREEN"
 msgid "F&ull Screen"
-msgstr "Ta&m Ekran"
+msgstr "Ta&m ekran"
 
 msgctxt "POPUP"
 msgid "&Zoom"
@@ -181,35 +181,31 @@ msgstr "%&200"
 
 msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
-msgstr "Otomatik &Sığdır"
-
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "Sığdır (&Sadece büyütme)"
+msgstr "Otomatik &uy"
 
 msgctxt "POPUP"
 msgid "R&enderer Settings"
-msgstr "İşleyici Ayarları"
+msgstr "İşleyici ayarları"
 
 msgctxt "ID_VIEW_TEARING_TEST"
 msgid "&Tearing Test"
-msgstr "Yırtılma Testi"
+msgstr "&Yırtılmayı sına"
 
 msgctxt "ID_VIEW_DISPLAY_RENDERER_STATS"
 msgid "&Display Statistics"
-msgstr "&İstatistikleri Göster"
+msgstr "İ&statistikleri göster"
 
 msgctxt "ID_VIEW_OSD_DISPLAY_TIME"
 msgid "Display Current T&ime"
-msgstr "Güncel Süreyi G&öster"
+msgstr "G&üncel süreyi göster"
 
 msgctxt "ID_VIEW_OSD_SHOW_FILENAME"
 msgid "Show &File Name"
-msgstr "Dosya &Adını Göster"
+msgstr "Dosya &adını göster"
 
 msgctxt "POPUP"
 msgid "&Output Range"
-msgstr "&Çıkış Aralığı"
+msgstr "&Çıkış aralığı"
 
 msgctxt "ID_VIEW_EVROUTPUTRANGE_0_255"
 msgid "&0 - 255"
@@ -225,27 +221,27 @@ msgstr "&Sunum"
 
 msgctxt "ID_VIEW_D3DFULLSCREEN"
 msgid "D3D Fullscreen &Mode"
-msgstr "Tam ekran D3D &kipi"
+msgstr "Tam ekran D3D tipi"
 
 msgctxt "ID_VIEW_FULLSCREENGUISUPPORT"
 msgid "D3D Fullscreen &GUI Support"
-msgstr "Tam ekran D3D &arabirim desteği"
+msgstr "Tam ekran D3D &grafiksel arayüz desteği"
 
 msgctxt "ID_VIEW_HIGHCOLORRESOLUTION"
 msgid "10-bit &RGB Output"
-msgstr "10-bit &RGB Çıktısı"
+msgstr "10-bit &RGB çıkışı"
 
 msgctxt "ID_VIEW_FORCEINPUTHIGHCOLORRESOLUTION"
 msgid "Force 10-bit RGB &Input"
-msgstr "10-bit RGB &Girişini zorla"
+msgstr "10-bit RGB girişine zorla"
 
 msgctxt "ID_VIEW_FULLFLOATINGPOINTPROCESSING"
 msgid "&Full Floating Point Processing"
-msgstr "&Tam Hareketli Hedef İşleme"
+msgstr "&Tam kayan nokta işlemi"
 
 msgctxt "ID_VIEW_HALFFLOATINGPOINTPROCESSING"
 msgid "&Half Floating Point Processing"
-msgstr "&Yarım Hareketli Hedef İşleme"
+msgstr "&Yarım kayan nokta işlemi"
 
 msgctxt "ID_VIEW_DISABLEDESKTOPCOMPOSITION"
 msgid "Disable desktop composition (&Aero)"
@@ -253,19 +249,19 @@ msgstr "Masaüstü düzeltmesini kapat (&Aero)"
 
 msgctxt "ID_VIEW_ENABLEFRAMETIMECORRECTION"
 msgid "Enable Frame Time &Correction"
-msgstr "Görüntü süresi &düzeltmesini aç"
+msgstr "Kare süresi &düzeltmesini etkinleştir"
 
 msgctxt "POPUP"
 msgid "&Color Management"
-msgstr "&Renk Yönetimi"
+msgstr "&Renk yönetimi"
 
 msgctxt "ID_VIEW_CM_ENABLE"
 msgid "&Enable"
-msgstr "&Açık"
+msgstr "&Etkinleştir"
 
 msgctxt "POPUP"
 msgid "&Input Type"
-msgstr "&Giriş Biçimi"
+msgstr "&Giriş türü"
 
 msgctxt "ID_VIEW_CM_INPUT_AUTO"
 msgid "&Auto-Detect"
@@ -285,23 +281,23 @@ msgstr "SDTV &PAL"
 
 msgctxt "POPUP"
 msgid "Ambient &Light"
-msgstr "Ortam &Işığı"
+msgstr "Ortam &ışığı"
 
 msgctxt "ID_VIEW_CM_AMBIENTLIGHT_BRIGHT"
 msgid "&Bright (2.2 Gamma)"
-msgstr "&Parlak (2.2 Karşıtlık)"
+msgstr "&Parlak (2,2 Gama)"
 
 msgctxt "ID_VIEW_CM_AMBIENTLIGHT_DIM"
 msgid "&Dim (2.35 Gamma)"
-msgstr "&Donuk (2.35 Karşıtlık)"
+msgstr "&Soluk (2,35 Gama)"
 
 msgctxt "ID_VIEW_CM_AMBIENTLIGHT_DARK"
 msgid "D&ark (2.4 Gamma)"
-msgstr "K&aranlık (2.4 Karşıtlık)"
+msgstr "&Karanlık (2,4 Gama)"
 
 msgctxt "POPUP"
 msgid "&Rendering Intent"
-msgstr "&İşleyici Yöntemi"
+msgstr "İşleme &amacı"
 
 msgctxt "ID_VIEW_CM_INTENT_PERCEPTUAL"
 msgid "&Perceptual"
@@ -309,7 +305,7 @@ msgstr "&Algısal"
 
 msgctxt "ID_VIEW_CM_INTENT_RELATIVECOLORIMETRIC"
 msgid "&Relative Colorimetric"
-msgstr "&Göreceli Renk Ölçümü"
+msgstr "&Göreli kolorimetrik"
 
 msgctxt "ID_VIEW_CM_INTENT_SATURATION"
 msgid "&Saturation"
@@ -317,43 +313,43 @@ msgstr "&Doygunluk"
 
 msgctxt "ID_VIEW_CM_INTENT_ABSOLUTECOLORIMETRIC"
 msgid "&Absolute Colorimetric"
-msgstr "&Koşulsuz Renk Ölçümü"
+msgstr "&Mutlak kolorimetrik"
 
 msgctxt "POPUP"
 msgid "&VSync"
-msgstr "&Eşzamanlılık"
+msgstr "&Dikey eşitleme (VSync)"
 
 msgctxt "ID_VIEW_VSYNC"
 msgid "&VSync"
-msgstr "&Eşzamanla"
+msgstr "&VSync"
 
 msgctxt "ID_VIEW_VSYNCACCURATE"
 msgid "&Accurate VSync"
-msgstr "&Tam Eşzamanla"
+msgstr "&Kesin VSync"
 
 msgctxt "ID_VIEW_ALTERNATIVEVSYNC"
 msgid "A&lternative VSync"
-msgstr "Alternatif VSync"
+msgstr "&Alternatif VSync"
 
 msgctxt "ID_VIEW_VSYNCOFFSET_DECREASE"
 msgid "&Decrease VSync Offset"
-msgstr "&Eşzamanlılık dengesini azalt"
+msgstr "VSync kaydırmasını a&zalt"
 
 msgctxt "ID_VIEW_VSYNCOFFSET_INCREASE"
 msgid "&Increase VSync Offset"
-msgstr "&Eşzamanlılık dengesini arttır"
+msgstr "VSync kaydırmasını a&rtır"
 
 msgctxt "POPUP"
 msgid "&GPU Control"
-msgstr "&GPU Denetimi"
+msgstr "&GPU denetimi"
 
 msgctxt "ID_VIEW_FLUSHGPU_BEFOREVSYNC"
 msgid "Flush GPU &before VSync"
-msgstr "GPU'yu VSync'den önce sıfırla"
+msgstr "VSync'den önce GPU'yu sıfırla"
 
 msgctxt "ID_VIEW_FLUSHGPU_AFTERPRESENT"
 msgid "Flush GPU &after Present"
-msgstr "GPU'yu seçimden &sonra sıfırla"
+msgstr "Sunumdan sonra GPU'yu sıfırla"
 
 msgctxt "ID_VIEW_FLUSHGPU_WAIT"
 msgid "&Wait for flushes"
@@ -365,35 +361,35 @@ msgstr "S&ıfırla"
 
 msgctxt "ID_VIEW_RESET_DEFAULT"
 msgid "Reset to &default renderer settings"
-msgstr "Varsayılan &işleyici ayarlarına dön"
+msgstr "&Olağan işleyici ayarlarına dön"
 
 msgctxt "ID_VIEW_RESET_OPTIMAL"
 msgid "Reset to &optimal renderer settings"
-msgstr "Tavsiye &edilen işleyici ayarlarına dön"
+msgstr "En &uygun işleyici ayarlarına dön"
 
 msgctxt "POPUP"
 msgid "Video &Frame"
-msgstr "&Video Boyutu"
+msgstr "&Video karesi"
 
 msgctxt "ID_VIEW_VF_HALF"
 msgid "&Half Size"
-msgstr "&Yarım Boyut"
+msgstr "&Yarım boyut"
 
 msgctxt "ID_VIEW_VF_NORMAL"
 msgid "&Normal Size"
-msgstr "&Normal Boyut"
+msgstr "&Normal boyut"
 
 msgctxt "ID_VIEW_VF_DOUBLE"
 msgid "&Double Size"
-msgstr "&İki Kat Boyut"
+msgstr "&İki kat boyut"
 
 msgctxt "ID_VIEW_VF_STRETCH"
 msgid "&Stretch To Window"
-msgstr "&Pencereye Uzat"
+msgstr "&Sündür"
 
 msgctxt "ID_VIEW_VF_FROMINSIDE"
 msgid "Touch Window From &Inside"
-msgstr "Pencereye İçeriden &Uyarla"
+msgstr "Pencereye içeriden &uyarla"
 
 msgctxt "ID_VIEW_VF_ZOOM1"
 msgid "Zoom &1"
@@ -405,15 +401,15 @@ msgstr "Yakınlaştırma &2"
 
 msgctxt "ID_VIEW_VF_FROMOUTSIDE"
 msgid "Touch Window From &Outside"
-msgstr "Pencereye Dışarıdan U&yarla"
+msgstr "Pencereye dışarıdan u&yarla"
 
 msgctxt "POPUP"
 msgid "&Aspect Ratio"
-msgstr "En Boy Oranı"
+msgstr "&En boy oranı"
 
 msgctxt "ID_ASPECTRATIO_DAR"
 msgid "&Default (DAR)"
-msgstr "&Varsayılan (DAR)"
+msgstr "&Olağan (DAR)"
 
 msgctxt "ID_ASPECTRATIO_4_3"
 msgid "&4:3"
@@ -437,11 +433,11 @@ msgstr "1&85:100"
 
 msgctxt "ID_ASPECTRATIO_SAR"
 msgid "Assume &square pixels (SAR)"
-msgstr "Kare &çerçeve oranını kullan (SAR)"
+msgstr "&Kare piksel varsayımı (SAR)"
 
 msgctxt "ID_VIEW_VF_COMPMONDESKARDIFF"
 msgid "&Correct Monitor/Desktop AR Diff"
-msgstr "Monitör/Masaüstü AR Farkını &Düzelt"
+msgstr "Monitör/Masaüstü EBO farkını &düzelt"
 
 msgctxt "POPUP"
 msgid "P&nS Frame Adjust"
@@ -449,75 +445,75 @@ msgstr "Kare uyarlama P&nS"
 
 msgctxt "ID_VIEW_INCSIZE"
 msgid "&Increase Size"
-msgstr "&Boyutu Arttır"
+msgstr "Boyutu artır"
 
 msgctxt "ID_VIEW_DECSIZE"
 msgid "&Decrease Size"
-msgstr "&Boyutu Azalt"
+msgstr "Boyutu azalt"
 
 msgctxt "ID_VIEW_INCWIDTH"
 msgid "I&ncrease Width"
-msgstr "G&enişliği Arttır"
+msgstr "Genişliği artır"
 
 msgctxt "ID_VIEW_DECWIDTH"
 msgid "D&ecrease Width"
-msgstr "Ge&nişliği Azalt"
+msgstr "Genişliği azalt"
 
 msgctxt "ID_VIEW_INCHEIGHT"
 msgid "In&crease Height"
-msgstr "Yüks&ekliği Arttır"
+msgstr "Yüksekliği artır"
 
 msgctxt "ID_VIEW_DECHEIGHT"
 msgid "Decre&ase Height"
-msgstr "Yüksek&liği Azalt"
+msgstr "Yüksekliği azalt"
 
 msgctxt "ID_PANSCAN_MOVERIGHT"
 msgid "Move &Right"
-msgstr "Sağa &Taşı"
+msgstr "Sağa taşı"
 
 msgctxt "ID_PANSCAN_MOVELEFT"
 msgid "Move &Left"
-msgstr "Sola &Taşı"
+msgstr "Sola taşı"
 
 msgctxt "ID_PANSCAN_MOVEUP"
 msgid "Move &Up"
-msgstr "Yukarı &Taşı"
+msgstr "Yukarı taşı"
 
 msgctxt "ID_PANSCAN_MOVEDOWN"
 msgid "Move &Down"
-msgstr "Aşağı &Taşı"
+msgstr "Aşağı taşı"
 
 msgctxt "ID_PANSCAN_CENTER"
 msgid "Cen&ter"
-msgstr "Ort&ala"
+msgstr "Ortala"
 
 msgctxt "ID_PANSCAN_ROTATEZM"
 msgid "Rotate Cloc&kwise"
-msgstr "Saat &Yönünde Döndür"
+msgstr "Saat yönünde döndür"
 
 msgctxt "ID_PANSCAN_ROTATEZ270"
 msgid "Rotate Counter-Clock&wise"
-msgstr "Saat Yö&nünün Tersine Döndür"
+msgstr "Saat yönünün tersine döndür"
 
 msgctxt "ID_PANSCAN_ROTATEXM"
 msgid "&Flip Vertically"
-msgstr "Dikey dönd&ür"
+msgstr "Baş aşağı dönd&ür"
 
 msgctxt "ID_PANSCAN_ROTATEYM"
 msgid "&Mirror"
-msgstr "A&yna"
+msgstr "Ayna"
 
 msgctxt "ID_VIEW_RESET"
 msgid "Re&set"
-msgstr "Sı&fırla"
+msgstr "Sıfırla"
 
 msgctxt "POPUP"
 msgid "On &Top"
-msgstr "Pencereyi &Üstte Tut"
+msgstr "&Üstte kal"
 
 msgctxt "ID_ONTOP_DEFAULT"
 msgid "&Default"
-msgstr "&Varsayılan"
+msgstr "&Olağan"
 
 msgctxt "ID_ONTOP_ALWAYS"
 msgid "&Always"
@@ -525,11 +521,11 @@ msgstr "&Her zaman"
 
 msgctxt "ID_ONTOP_WHILEPLAYING"
 msgid "While &Playing"
-msgstr "Medya o&ynatılırken"
+msgstr "&Medya oynatılırken"
 
 msgctxt "ID_ONTOP_WHILEPLAYINGVIDEO"
 msgid "While Playing &Video"
-msgstr "Video &oynatılırken"
+msgstr "&Video oynatılırken"
 
 msgctxt "ID_VIEW_OPTIONS"
 msgid "&Options..."
@@ -537,7 +533,7 @@ msgstr "&Seçenekler..."
 
 msgctxt "POPUP"
 msgid "&Play"
-msgstr "&Yürütme"
+msgstr "&Oynatım"
 
 msgctxt "ID_PLAY_PLAYPAUSE"
 msgid "&Play/Pause"
@@ -549,7 +545,7 @@ msgstr "&Durdur"
 
 msgctxt "ID_PLAY_FRAMESTEP"
 msgid "Fra&me Step"
-msgstr "G&örüntü Atla"
+msgstr "&Kare atla"
 
 msgctxt "POPUP"
 msgid "&Repeat"
@@ -581,79 +577,91 @@ msgstr "A-B (&B yi işaretle)"
 
 msgctxt "POPUP"
 msgid "&Playback Rate"
-msgstr "Oynatma hızı"
+msgstr "Yürütme &hızı"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_025"
 msgid "0.25 x"
-msgstr "x 0,25"
+msgstr "0,25 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_050"
 msgid "0.50 x"
-msgstr "x 0,50"
+msgstr "0,50 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_075"
 msgid "0.75 x"
-msgstr "x 0,75"
+msgstr "0,75 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_090"
 msgid "0.90 x"
-msgstr "x 0,90"
+msgstr "0,90 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_100"
 msgid "1.00 x"
-msgstr "x 1,00"
+msgstr "1,00 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_110"
 msgid "1.10 x"
-msgstr "x 1,10"
+msgstr "1,10 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_125"
 msgid "1.25 x"
-msgstr "x 1,25"
+msgstr "1,25 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
-msgstr "x 1,50"
+msgstr "1,50 x"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1,75 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
-msgstr "x 2,00"
+msgstr "2,00 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_300"
 msgid "3.00 x"
-msgstr "x 3,00"
+msgstr "3,00 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_400"
 msgid "4.00 x"
-msgstr "x 4,00"
+msgstr "4,00 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_600"
 msgid "6.00 x"
-msgstr "x 6,00"
+msgstr "6,00 x"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
-msgstr "x 8,00"
+msgstr "8,00 x"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23,976 fps"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
-msgstr "24 Fps"
+msgstr "24 fps"
 
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
-msgstr "25 Fps"
+msgstr "25 fps"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59,94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"
-msgstr "Hızı Azalt"
+msgstr "Hızı a&zalt"
 
 msgctxt "ID_PLAY_INCRATE"
 msgid "&Increase Rate"
-msgstr "Hızı Arttır"
+msgstr "Hızı a&rtır"
 
 msgctxt "ID_PLAY_RESETRATE"
 msgid "R&eset Rate"
-msgstr "Hızı Sıfırla"
+msgstr "Hızı s&ıfırla"
 
 msgctxt "ID_FILTERS"
 msgid "&Filters"
@@ -661,27 +669,27 @@ msgstr "&Filtreler"
 
 msgctxt "ID_SHADERS"
 msgid "S&haders"
-msgstr "T&onlamalar"
+msgstr "T&onlayıcılar"
 
 msgctxt "ID_AUDIOS"
 msgid "&Audio Track"
-msgstr "&Ses Parçası"
+msgstr "&Ses parçası"
 
 msgctxt "ID_SUBTITLES"
 msgid "Su&btitle Track"
-msgstr "Al&tyazı Parçası"
+msgstr "&Altyazı parçası"
 
 msgctxt "ID_VIDEO_STREAMS"
 msgid "Vide&o Track"
-msgstr "Vide&o Parçası"
+msgstr "Vide&o parçası"
 
 msgctxt "POPUP"
 msgid "&Volume"
-msgstr "Se&s"
+msgstr "S&es düzeyi"
 
 msgctxt "ID_VOLUME_UP"
 msgid "&Up"
-msgstr "&Arttır"
+msgstr "A&rtır"
 
 msgctxt "ID_VOLUME_DOWN"
 msgid "&Down"
@@ -689,11 +697,11 @@ msgstr "&Azalt"
 
 msgctxt "ID_VOLUME_MUTE"
 msgid "&Mute"
-msgstr "&Sesi Kıs"
+msgstr "&Sesi kes"
 
 msgctxt "POPUP"
 msgid "Af&ter Playback"
-msgstr "Oy&natmadan Sonra"
+msgstr "Oy&natımdan sonra"
 
 msgctxt "ID_AFTERPLAYBACK_DONOTHING"
 msgid "Do no&thing"
@@ -705,7 +713,7 @@ msgstr "Klasördeki sonraki dosyayı oynat"
 
 msgctxt "ID_AFTERPLAYBACK_MONITOROFF"
 msgid "Turn off the &monitor"
-msgstr "E&kranı Kapat"
+msgstr "Ekranı kapat"
 
 msgctxt "ID_AFTERPLAYBACK_EXIT"
 msgid "&Exit"
@@ -713,27 +721,27 @@ msgstr "Uygulamadan &çık"
 
 msgctxt "ID_AFTERPLAYBACK_STANDBY"
 msgid "&Stand By"
-msgstr "&Askıya Al"
+msgstr "Hazırda beklet"
 
 msgctxt "ID_AFTERPLAYBACK_HIBERNATE"
 msgid "&Hibernate"
-msgstr "&Hazırda Beklet"
+msgstr "Derin uyku"
 
 msgctxt "ID_AFTERPLAYBACK_SHUTDOWN"
 msgid "Shut&down"
-msgstr "B&ilgisayarı Kapat"
+msgstr "Bilgisayarı kapat"
 
 msgctxt "ID_AFTERPLAYBACK_LOGOFF"
 msgid "Log &Off"
-msgstr "Oturumu &Kapat"
+msgstr "Oturumu kapat"
 
 msgctxt "ID_AFTERPLAYBACK_LOCK"
 msgid "&Lock"
-msgstr "&Bilgisayarı Kilitle"
+msgstr "Oturumu kilitle"
 
 msgctxt "POPUP"
 msgid "&Navigate"
-msgstr "&Gezinti"
+msgstr "G&ezinim"
 
 msgctxt "ID_NAVIGATE_SKIPBACK"
 msgid "&Previous"
@@ -773,19 +781,19 @@ msgstr "&Bölüm Menüsü"
 
 msgctxt "ID_FAVORITES"
 msgid "F&avorites"
-msgstr "F&avoriler"
+msgstr "Gö&zdeler"
 
 msgctxt "POPUP"
 msgid "&Help"
-msgstr "&Yardım"
+msgstr "Y&ardım"
 
 msgctxt "ID_HELP_HOMEPAGE"
 msgid "&Home Page"
-msgstr "&Ana Sayfa"
+msgstr "&Ana sayfa"
 
 msgctxt "ID_HELP_CHECKFORUPDATE"
 msgid "Check for &updates"
-msgstr "Güncelleştirmeleri &kontrol et"
+msgstr "&Güncelleştirmeleri kontrol et"
 
 msgctxt "ID_HELP_SHOWCOMMANDLINESWITCHES"
 msgid "&Command Line Switches"
@@ -793,7 +801,7 @@ msgstr "&Komut satırı anahtarları"
 
 msgctxt "ID_HELP_TOOLBARIMAGES"
 msgid "Download &Toolbar Images"
-msgstr "Araç çubuğu &resimlerini indir"
+msgstr "Kontrol çubuğu stilleri indir"
 
 msgctxt "ID_HELP_DONATE"
 msgid "&Donate"

@@ -423,6 +423,11 @@ void CPPageInternalFilters::InitFiltersList()
         m_filters.Add(filter_t(_T("RealMedia"), SOURCE_FILTER, SRC_REALMEDIA, IDS_INTERNAL_LAVF));
     }
 #endif
+#if INTERNAL_SOURCEFILTER_APE
+    if (bLAVSplitterIsAvailable) {
+        m_filters.Add(filter_t(_T("APE"), SOURCE_FILTER, SRC_APE, IDS_INTERNAL_LAVF));
+    }
+#endif
 #if INTERNAL_SOURCEFILTER_HTTP
     if (bLAVSplitterIsAvailable) {
         m_filters.Add(filter_t(_T("HTTP(S)"), SOURCE_FILTER, SRC_HTTP, IDS_INTERNAL_LAVF));
@@ -562,6 +567,11 @@ void CPPageInternalFilters::InitFiltersList()
         m_filters.Add(filter_t(_T("G729"), AUDIO_DECODER, TRA_G729, IDS_INTERNAL_LAVF));
     }
 #endif
+#if INTERNAL_DECODER_AC4
+    if (bLAVAudioIsAvailable) {
+        m_filters.Add(filter_t(_T("AC4"), AUDIO_DECODER, TRA_AC4, IDS_INTERNAL_LAVF));
+    }
+#endif
 #if INTERNAL_DECODER_OTHERAUDIO
     if (bLAVAudioIsAvailable) {
         m_filters.Add(filter_t(_T("Other audio formats"), AUDIO_DECODER, TRA_OTHERAUDIO, IDS_INTERNAL_LAVF));
@@ -590,6 +600,11 @@ void CPPageInternalFilters::InitFiltersList()
 #if INTERNAL_DECODER_HEVC
     if (bLAVVideoIsAvailable) {
         m_filters.Add(filter_t(_T("H265/HEVC"), VIDEO_DECODER, TRA_HEVC, IDS_INTERNAL_LAVF));
+    }
+#endif
+#if INTERNAL_DECODER_VVC
+    if (bLAVVideoIsAvailable) {
+        m_filters.Add(filter_t(_T("H266/VVC"), VIDEO_DECODER, TRA_VVC, IDS_INTERNAL_LAVF));
     }
 #endif
 #if INTERNAL_DECODER_AV1
@@ -700,6 +715,11 @@ void CPPageInternalFilters::InitFiltersList()
 #if INTERNAL_DECODER_DNXHD
     if (bLAVVideoIsAvailable) {
         m_filters.Add(filter_t(_T("DNxHD"), VIDEO_DECODER, TRA_DNXHD, IDS_INTERNAL_LAVF));
+    }
+#endif
+#if INTERNAL_DECODER_CFHD
+    if (bLAVVideoIsAvailable) {
+        m_filters.Add(filter_t(_T("CFHD"), VIDEO_DECODER, TRA_CFHD, IDS_INTERNAL_LAVF));
     }
 #endif
 #if INTERNAL_DECODER_OTHERVIDEO

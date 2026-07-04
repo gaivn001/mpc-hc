@@ -3,6 +3,7 @@
 #include "CMPCTheme.h"
 #include "CMPCThemeUtil.h"
 #include "mplayerc.h"
+#undef SubclassWindow
 
 IMPLEMENT_DYNAMIC(CMPCThemeComboBox, CComboBox)
 
@@ -20,7 +21,7 @@ END_MESSAGE_MAP()
 CMPCThemeComboBox::CMPCThemeComboBox()
     :CComboBox(),
     isHover(false),
-    isThemedDropDown(false)
+    hasThemedControls(false)
 {
 }
 
@@ -37,7 +38,7 @@ void CMPCThemeComboBox::doDraw(CDC& dc, CString strText, CRect rText, COLORREF b
 
     CFont* font = GetFont();
     CFont* pOldFont = dc.SelectObject(font);
-    dc.DrawText(strText, &textRect, DT_VCENTER | DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+    dc.DrawTextW(strText, &textRect, DT_VCENTER | DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
     dc.SelectObject(pOldFont);
 
     if (drawDotted) {
@@ -55,14 +56,19 @@ CMPCThemeComboBox::~CMPCThemeComboBox()
 {
 }
 
-void CMPCThemeComboBox::themeDropDown()
+void CMPCThemeComboBox::themeControls()
 {
     if (AppNeedsThemedControls()) {
-        if (CMPCThemeUtil::canUseWin10DarkTheme() && !isThemedDropDown) {
+        if (CMPCThemeUtil::canUseWin10DarkTheme() && !hasThemedControls) {
             COMBOBOXINFO info = { sizeof(COMBOBOXINFO) };
             if (GetComboBoxInfo(&info)) {
                 SetWindowTheme(info.hwndList, L"DarkMode_Explorer", NULL);
-                isThemedDropDown = true;
+                DWORD dropdownType = GetStyle() & 3;
+                if (CBS_DROPDOWN == dropdownType || CBS_SIMPLE == dropdownType) {
+                    cbEdit.SubclassWindow(info.hwndItem);
+                }
+
+                hasThemedControls = true;
             }
         }
     }
@@ -70,7 +76,7 @@ void CMPCThemeComboBox::themeDropDown()
 
 void CMPCThemeComboBox::PreSubclassWindow()
 {
-    themeDropDown();
+    themeControls();
 }
 
 
@@ -263,7 +269,7 @@ int CMPCThemeComboBox::OnCreate(LPCREATESTRUCT lpCreateStruct)
         return -1;
     }
 
-    themeDropDown();
+    themeControls();
 
     return 0;
 }

@@ -48,6 +48,7 @@
 #include "FGFilterLAV.h"
 #include "CMPCThemeMsgBox.h"
 #include "version.h"
+#include "psapi.h"
 
 HICON LoadIcon(CString fn, bool bSmallIcon, DpiHelper* pDpiHelper/* = nullptr*/)
 {
@@ -349,6 +350,9 @@ CString GetContentType(CString fn, CAtlList<CString>* redir)
         }
         if (_tcsicmp(url.GetSchemeName(), _T("http")) == 0 || _tcsicmp(url.GetSchemeName(), _T("https")) == 0) {
             ishttp = true;
+            if (AfxGetMainFrame()->CanSendToYoutubeDL(fn)) {
+                return "ytdl";
+            }
         } else {
             return "";
         }
@@ -386,7 +390,9 @@ CString GetContentType(CString fn, CAtlList<CString>* redir)
     // Get content type by getting the header response from server
     if (ishttp) {
         CInternetSession internet;
-        internet.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+        internet.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT,  5000);
+        internet.SetOption(INTERNET_OPTION_RECEIVE_TIMEOUT, 10000);
+        internet.SetOption(INTERNET_OPTION_SEND_TIMEOUT,    10000);
         CString headers = _T("User-Agent: MPC-HC");
         CHttpFile* httpFile = NULL;
         try {
@@ -547,37 +553,21 @@ CString GetContentType(CString fn, CAtlList<CString>* redir)
     return content;
 }
 
-WORD AssignedToCmd(UINT keyOrMouseValue, bool bIsFullScreen, bool bCheckMouse)
+WORD AssignedToCmd(UINT keyValue)
 {
+    if (keyValue == 0) {
+        ASSERT(false);
+        return 0;
+    }
+
     WORD assignTo = 0;
     const CAppSettings& s = AfxGetAppSettings();
-
-    BYTE mouseVirt = 0;
-    if (bCheckMouse) {
-        if (GetKeyState(VK_SHIFT) & 0x8000) {
-            mouseVirt |= FSHIFT;
-        }
-        if (GetKeyState(VK_MENU) & 0x8000) {
-            mouseVirt |= FALT;
-        }
-        if (GetKeyState(VK_CONTROL) & 0x8000) {
-            mouseVirt |= FCONTROL;
-        }
-    }
 
     POSITION pos = s.wmcmds.GetHeadPosition();
     while (pos && !assignTo) {
         const wmcmd& wc = s.wmcmds.GetNext(pos);
 
-        if (bCheckMouse) {
-            if (bIsFullScreen) {
-                if (wc.mouseFS == keyOrMouseValue && (wc.mouseFSVirt & ~FVIRTKEY) == mouseVirt) {
-                    assignTo = wc.cmd;
-                }
-            } else if (wc.mouse == keyOrMouseValue && (wc.mouseVirt & ~FVIRTKEY) == mouseVirt) {
-                assignTo = wc.cmd;
-            }
-        } else if (wc.key == keyOrMouseValue) {
+        if (wc.key == keyValue) {
             assignTo = wc.cmd;
         }
     }
@@ -585,30 +575,69 @@ WORD AssignedToCmd(UINT keyOrMouseValue, bool bIsFullScreen, bool bCheckMouse)
     return assignTo;
 }
 
-void SetAudioRenderer(int AudioDevNo)
-{
-    CStringArray m_AudioRendererDisplayNames;
-    AfxGetMyApp()->m_AudioRendererDisplayName_CL = _T("");
-    m_AudioRendererDisplayNames.Add(_T(""));
-    int i = 2;
-
+std::map<CStringW, CStringW> GetAudioDeviceList() {
+    std::map<CStringW, CStringW> devicelist;
     BeginEnumSysDev(CLSID_AudioRendererCategory, pMoniker) {
         CComHeapPtr<OLECHAR> olestr;
         if (FAILED(pMoniker->GetDisplayName(0, 0, &olestr))) {
             continue;
         }
-        CStringW str(olestr);
-        m_AudioRendererDisplayNames.Add(CString(str));
-        i++;
+        CStringW dispname(olestr);
+        CStringW friendlyname;
+        if (dispname == L"@device:cm:{E0F158E1-CB04-11D0-BD4E-00A0C911CE86}\\Default DirectSound Device") {
+            friendlyname = L"DirectSound: Default Device";
+        } else if (dispname == L"@device:cm:{E0F158E1-CB04-11D0-BD4E-00A0C911CE86}\\Default WaveOut Device") {
+            friendlyname = L"WaveOut: Default Device  [Old/Do not use]";
+        } else {
+            CComPtr<IPropertyBag> pPB;
+            if (SUCCEEDED(pMoniker->BindToStorage(0, 0, IID_PPV_ARGS(&pPB)))) {
+                CComVariant var;
+                if (SUCCEEDED(pPB->Read(_T("FriendlyName"), &var, nullptr))) {
+                    CStringW frname(var.bstrVal);
+                    var.Clear();
+                    friendlyname = frname;
+                    if (SUCCEEDED(pPB->Read(_T("WaveOutId"), &var, nullptr))) {
+                        DWORD dw = var.intVal;
+                        var.Clear();
+                        if (dw != -1) { // skip default waveout
+                            friendlyname = L"WaveOut: " + friendlyname;
+                        }
+                        friendlyname.Append(L"  [Old/Do not use]");
+                    }
+                }
+            } else {
+                friendlyname = dispname;
+            }
+        }
+        devicelist.emplace(friendlyname, dispname);
     }
     EndEnumSysDev;
 
-    m_AudioRendererDisplayNames.Add(AUDRNDT_NULL_COMP);
-    m_AudioRendererDisplayNames.Add(AUDRNDT_NULL_UNCOMP);
-    m_AudioRendererDisplayNames.Add(AUDRNDT_INTERNAL);
-    i += 3;
-    if (AudioDevNo >= 1 && AudioDevNo <= i) {
-        AfxGetMyApp()->m_AudioRendererDisplayName_CL = m_AudioRendererDisplayNames[AudioDevNo - 1];
+    return devicelist;
+}
+
+void SetAudioRenderer(int AudioDevNo)
+{
+    CStringArray dispnames;
+    AfxGetMyApp()->m_AudioRendererDisplayName_CL = _T("");
+    dispnames.Add(_T(""));
+    dispnames.Add(AUDRNDT_INTERNAL);
+    dispnames.Add(AUDRNDT_MPC);
+    int devcount = 3;
+
+    std::map<CStringW, CStringW> devicelist = GetAudioDeviceList();
+
+    for (auto it = devicelist.cbegin(); it != devicelist.cend(); it++) {
+        dispnames.Add((*it).second);
+        devcount++;
+    }
+
+    dispnames.Add(AUDRNDT_NULL_COMP);
+    dispnames.Add(AUDRNDT_NULL_UNCOMP);
+    devcount += 2;
+
+    if (AudioDevNo >= 1 && AudioDevNo <= devcount) {
+        AfxGetMyApp()->m_AudioRendererDisplayName_CL = dispnames[AudioDevNo - 1];
     }
 }
 
@@ -1357,6 +1386,33 @@ bool CMPlayerCApp::HasProfileEntry(LPCTSTR lpszSection, LPCTSTR lpszEntry)
     return ret;
 }
 
+std::vector<int> CMPlayerCApp::GetProfileVectorInt(CString strSection, CString strKey) {
+    std::vector<int> vData;
+    UINT uSize = theApp.GetProfileInt(strSection, strKey + _T("Size"), 0);
+    UINT uSizeRead = 0;
+    BYTE* temp = nullptr;
+    theApp.GetProfileBinary(strSection, strKey, &temp, &uSizeRead);
+    if (uSizeRead == uSize) {
+        vData.resize(uSizeRead / sizeof(int), 0);
+        memcpy(vData.data(), temp, uSizeRead);
+    }
+    delete[] temp;
+    temp = nullptr;
+    return vData;
+}
+
+
+void CMPlayerCApp::WriteProfileVectorInt(CString strSection, CString strKey, std::vector<int> vData) {
+    UINT uSize = static_cast<UINT>(sizeof(int) * vData.size());
+    theApp.WriteProfileBinary(
+        strSection,
+        strKey,
+        (LPBYTE)vData.data(),
+        uSize
+    );
+    theApp.WriteProfileInt(strSection, strKey + _T("Size"), uSize);
+}
+
 void CMPlayerCApp::PreProcessCommandLine()
 {
     m_cmdln.RemoveAll();
@@ -1402,7 +1458,7 @@ bool CMPlayerCApp::SendCommandLine(HWND hWnd)
     cds.cbData = bufflen;
     cds.lpData = (void*)(BYTE*)buff;
 
-    return !!SendMessage(hWnd, WM_COPYDATA, (WPARAM)nullptr, (LPARAM)&cds);
+    return !!SendMessageTimeoutW(hWnd, WM_COPYDATA, (WPARAM)nullptr, (LPARAM)&cds, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 5000, nullptr);
 }
 
 // CMPlayerCApp initialization
@@ -1437,6 +1493,136 @@ NTSTATUS WINAPI Mine_NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFO
     }
 
     return nRet;
+}
+
+#define USE_DLL_BLOCKLIST 1
+
+#if USE_DLL_BLOCKLIST
+#define STATUS_UNSUCCESSFUL ((NTSTATUS)0xC0000001L)
+
+typedef enum _SECTION_INHERIT { ViewShare = 1, ViewUnmap = 2 } SECTION_INHERIT;
+
+typedef enum _SECTION_INFORMATION_CLASS {
+    SectionBasicInformation = 0,
+    SectionImageInformation
+} SECTION_INFORMATION_CLASS;
+
+typedef struct _SECTION_BASIC_INFORMATION {
+    PVOID BaseAddress;
+    ULONG Attributes;
+    LARGE_INTEGER Size;
+} SECTION_BASIC_INFORMATION;
+
+typedef NTSTATUS(STDMETHODCALLTYPE* pfn_NtMapViewOfSection)(HANDLE, HANDLE, PVOID, ULONG_PTR, SIZE_T, PLARGE_INTEGER, PSIZE_T, SECTION_INHERIT, ULONG, ULONG);
+typedef NTSTATUS(STDMETHODCALLTYPE* pfn_NtUnmapViewOfSection)(HANDLE, PVOID);
+typedef NTSTATUS(STDMETHODCALLTYPE* pfn_NtQuerySection)(HANDLE, SECTION_INFORMATION_CLASS, PVOID, SIZE_T, PSIZE_T);
+typedef DWORD(STDMETHODCALLTYPE* pfn_GetMappedFileNameW)(HANDLE, LPVOID, LPWSTR, DWORD);
+
+static pfn_NtMapViewOfSection Real_NtMapViewOfSection = nullptr;
+static pfn_NtUnmapViewOfSection Real_NtUnmapViewOfSection = nullptr;
+static pfn_NtQuerySection Real_NtQuerySection = nullptr;
+static pfn_GetMappedFileNameW Real_GetMappedFileNameW = nullptr;
+
+typedef struct {
+    // DLL name, lower case, with backslash as prefix
+    const wchar_t* name;
+    size_t name_len;
+} blocked_module_t;
+
+// list of modules that can cause crashes or other unwanted behavior
+// limit blocking to ACM/VFW codecs, as blocking other stuff might result in repeated loading attempts and performance issues
+static blocked_module_t moduleblocklist[] = {
+#if WIN64
+    {_T("\\lvcod64.dll"), 12},   // Logitech Video (I420) codec
+    {_T("\\pxc0.dll"), 9},       // ProxyCodec64
+    {_T("\\pxc1.dll"), 9},
+    {_T("\\tsccvid64.dll"), 14}, // Techsmith video codec
+    {_T("\\bdmpega64.acm"), 14}, // Bandicam audio codec
+#endif
+    {_T("\\mlc.dll"), 8},        // MLC lossless codec
+    {_T("\\ff_vfw.dll"), 11},
+    {_T("\\lameacm.acm"), 12},
+    {_T("\\ff_acm.acm"), 11},
+
+    // other candidates for blocking that often crash:
+    // cfhd.dll, prodad_codec.dll, ajavfw.dll
+};
+
+bool IsBlockedModule(wchar_t* modulename)
+{
+    size_t mod_name_len = wcslen(modulename);
+
+    for (size_t i = 0; i < _countof(moduleblocklist); i++) {
+        blocked_module_t* b = &moduleblocklist[i];
+        if (mod_name_len > b->name_len) {
+            wchar_t* dll_ptr = modulename + mod_name_len - b->name_len;
+            if (_wcsicmp(dll_ptr, b->name) == 0) {
+                TRACE(L"Blocked module load: %s\n", modulename);
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
+NTSTATUS STDMETHODCALLTYPE Mine_NtMapViewOfSection(HANDLE SectionHandle, HANDLE ProcessHandle, PVOID* BaseAddress, ULONG_PTR ZeroBits,  SIZE_T CommitSize,
+    PLARGE_INTEGER SectionOffset, PSIZE_T ViewSize, SECTION_INHERIT InheritDisposition, ULONG AllocationType, ULONG Win32Protect)
+{
+    NTSTATUS ret = Real_NtMapViewOfSection(SectionHandle, ProcessHandle, BaseAddress, ZeroBits, CommitSize, SectionOffset, ViewSize, InheritDisposition, AllocationType, Win32Protect);
+
+    // Verify map and process
+    if (ret < 0 || ProcessHandle != GetCurrentProcess())
+        return ret;
+
+    // Fetch section information
+    SIZE_T wrote = 0;
+    SECTION_BASIC_INFORMATION section_information;
+    if (Real_NtQuerySection(SectionHandle, SectionBasicInformation, &section_information, sizeof(section_information), &wrote) < 0)
+        return ret;
+
+    // Verify fetch was successful
+    if (wrote != sizeof(section_information))
+        return ret;
+
+    // We're not interested in non-image maps
+    if (!(section_information.Attributes & SEC_IMAGE))
+        return ret;
+
+    // Get the actual filename if possible
+    wchar_t fileName[MAX_PATH];
+    // ToDo: switch to PSAPI_VERSION=2 and directly use K32GetMappedFileNameW ?
+    if (Real_GetMappedFileNameW(ProcessHandle, *BaseAddress, fileName, _countof(fileName)) == 0)
+        return ret;
+
+    if (IsBlockedModule(fileName)) {
+        Real_NtUnmapViewOfSection(ProcessHandle, BaseAddress);
+        ret = STATUS_UNSUCCESSFUL;
+    }
+
+    return ret;
+}
+#endif
+
+void CMPlayerCApp::HookModuleLoading() {
+#if USE_DLL_BLOCKLIST
+    // ToDo: maybe check registry first to see if any "bad" codecs are installed?
+    if (m_hNTDLL && !Real_NtMapViewOfSection) {
+        Real_NtMapViewOfSection = (pfn_NtMapViewOfSection)GetProcAddress(m_hNTDLL, "NtMapViewOfSection");
+        Real_NtUnmapViewOfSection = (pfn_NtUnmapViewOfSection)GetProcAddress(m_hNTDLL, "NtUnmapViewOfSection");
+        Real_NtQuerySection = (pfn_NtQuerySection)GetProcAddress(m_hNTDLL, "NtQuerySection");
+        HMODULE k32 = GetModuleHandle(L"kernel32.dll");
+        if (k32) {
+            Real_GetMappedFileNameW = (pfn_GetMappedFileNameW)GetProcAddress(k32, "K32GetMappedFileNameW");
+        }
+
+        if (Real_NtMapViewOfSection && Real_NtUnmapViewOfSection && Real_NtQuerySection && Real_GetMappedFileNameW) {
+            if (Mhook_SetHookEx(&Real_NtMapViewOfSection, Mine_NtMapViewOfSection)) {
+                MH_EnableHook(MH_ALL_HOOKS);
+            }
+        }
+    }
+#endif
 }
 
 static LONG Mine_ChangeDisplaySettingsEx(LONG ret, DWORD dwFlags, LPVOID lParam)
@@ -1504,6 +1690,116 @@ static BOOL CreateFakeVideoTS(LPCWSTR strIFOPath, LPWSTR strFakeFile, size_t nFa
 
     return bRet;
 }
+
+static CMPCThemeScrollBarRenderer* GetScrollBarRenderer(HWND hWnd) {
+    CWnd* pWnd = CWnd::FromHandlePermanent(hWnd);
+    static BOOL sbrIsThemeActive = IsThemeActive();
+
+    // Themed scrollbars not available in classic mode = !IsThemeActive()
+    if (pWnd && sbrIsThemeActive) {
+        static BOOL cachedThemedControls = AppNeedsThemedControls();
+        if (cachedThemedControls) {
+            CMPCThemeScrollBarRenderer* pRenderer = DYNAMIC_DOWNCAST(CMPCThemePlayerListCtrl, pWnd);
+            if (pRenderer) {
+                return pRenderer;
+            }
+            pRenderer = DYNAMIC_DOWNCAST(CMPCThemeEdit, pWnd);
+            if (pRenderer) {
+                return pRenderer;
+            }
+            pRenderer = DYNAMIC_DOWNCAST(CMPCThemeListBox, pWnd);
+            if (pRenderer) {
+                return pRenderer;
+            }
+            pRenderer = DYNAMIC_DOWNCAST(CMPCThemeTreeCtrl, pWnd);
+            if (pRenderer) {
+                return pRenderer;
+            }
+        }
+    }
+    return nullptr;
+}
+
+static BOOL(WINAPI* Real_BitBlt)(HDC, int, int, int, int, HDC, int, int, DWORD) = BitBlt;
+BOOL WINAPI Mine_BitBlt(HDC hdc, int x, int y, int cx, int cy, HDC hdcSrc, int x1, int y1, DWORD rop) {
+    HWND hWnd = WindowFromDC(hdc);
+    CMPCThemeScrollBarRenderer* pRenderer = GetScrollBarRenderer(hWnd);
+    if (pRenderer) {
+        CRect drawRect(x, y, x + cx, y + cy);
+        auto clipState = pRenderer->ApplyScrollbarClipping(hdc, hWnd, drawRect, true);
+
+        BOOL result = TRUE;
+        if (!clipState.IsFullyClipped()) {
+            result = Real_BitBlt(hdc, x, y, cx, cy, hdcSrc, x1, y1, rop);
+        }
+
+        CMPCThemeScrollBarRenderer::RestoreClipping(hdc, clipState);
+        return result;
+    }
+    return Real_BitBlt(hdc, x, y, cx, cy, hdcSrc, x1, y1, rop);
+}
+
+static BOOL(WINAPI* Real_GdiAlphaBlend)(HDC, int, int, int, int, HDC, int, int, int, int, BLENDFUNCTION) = GdiAlphaBlend;
+BOOL WINAPI Mine_GdiAlphaBlend(HDC hdcDest, int xoriginDest, int yoriginDest, int wDest, int hDest, HDC hdcSrc, int xoriginSrc, int yoriginSrc, int wSrc, int hSrc, BLENDFUNCTION ftn) {
+    HWND hWnd = WindowFromDC(hdcDest);
+    CMPCThemeScrollBarRenderer* pRenderer = GetScrollBarRenderer(hWnd);
+
+    if (pRenderer) {
+        CRect drawRect(xoriginDest, yoriginDest, xoriginDest + wDest, yoriginDest + hDest);
+        
+        // We draw to the src of the blend function -- note, this relies on an assumption
+        // that win32 uses a src hdc with the same origin as the window (double buffer hdc?)
+        // Real_GdiAlphaBlend will then function normally with our src data
+        auto clipState = pRenderer->ApplyScrollbarClipping(hdcSrc, hWnd, drawRect, true);
+        CMPCThemeScrollBarRenderer::RestoreClipping(hdcSrc, clipState);
+    }
+    
+    return Real_GdiAlphaBlend(hdcDest, xoriginDest, yoriginDest, wDest, hDest, hdcSrc, xoriginSrc, yoriginSrc, wSrc, hSrc, ftn);
+}
+
+static HRESULT(WINAPI* Real_DrawThemeBackground)(HTHEME, HDC, int, int, LPCRECT, LPCRECT) = DrawThemeBackground;
+HRESULT WINAPI Mine_DrawThemeBackground(HTHEME hTheme, HDC hdc, int iPartId, int iStateId, LPCRECT pRect, LPCRECT pClipRect) {
+    HWND hWnd = WindowFromDC(hdc);
+    CMPCThemeScrollBarRenderer* pRenderer = GetScrollBarRenderer(hWnd);
+    if (pRenderer) {
+        CRect drawRect(pRect);
+        auto clipState = pRenderer->ApplyScrollbarClipping(hdc, hWnd, drawRect, false);
+        
+        HRESULT result = S_OK;
+        if (!clipState.IsFullyClipped()) {
+            result = Real_DrawThemeBackground(hTheme, hdc, iPartId, iStateId, pRect, pClipRect);
+        }
+        
+        CMPCThemeScrollBarRenderer::RestoreClipping(hdc, clipState);
+        return result;
+    }
+    return Real_DrawThemeBackground(hTheme, hdc, iPartId, iStateId, pRect, pClipRect);
+}
+
+int(WINAPI* Real_ScrollWindowEx)(HWND, int, int, CONST RECT*, CONST RECT*, HRGN, LPRECT, UINT) = ScrollWindowEx;
+int WINAPI Mine_ScrollWindowEx(HWND hWnd, int dx, int dy, CONST RECT* prcScroll, CONST RECT* prcClip, HRGN hrgnUpdate, LPRECT prcUpdate, UINT flags)
+{
+    RECT expandedClip = { 0 };
+    CWnd* pWnd = CWnd::FromHandlePermanent(hWnd);
+    if (pWnd && prcClip && dx && AppNeedsThemedControls()) {
+        CMPCThemePlayerListCtrl* pList = dynamic_cast<CMPCThemePlayerListCtrl*>(pWnd);
+        if (pList && !pList->PaintHooksActive()) {
+            expandedClip = *prcClip;
+            expandedClip.top = 0; //horizontal scroll will need to include header
+            prcClip = &expandedClip;
+        } else {
+            CMPCThemeHeaderCtrl* pHeader = dynamic_cast<CMPCThemeHeaderCtrl*>(pWnd);
+            if (pHeader) {
+                pList = dynamic_cast<CMPCThemePlayerListCtrl*>(pWnd->GetParent());
+                if (pList && !pList->PaintHooksActive()) {
+                    return NULLREGION;
+                }
+            }
+        }
+    }
+    return Real_ScrollWindowEx(hWnd, dx, dy, prcScroll, prcClip, hrgnUpdate, prcUpdate, flags);
+}
+
 
 // This hook forces files to open even if they are currently being written and hijacks
 // IFO file opening so that a modified IFO with no forbidden operations is opened instead.
@@ -1652,6 +1948,10 @@ BOOL CMPlayerCApp::InitInstance()
 
     bHookingSuccessful &= !!Mhook_SetHookEx(&Real_CreateFileW, Mine_CreateFileW);
     bHookingSuccessful &= !!Mhook_SetHookEx(&Real_DeviceIoControl, Mine_DeviceIoControl);
+    bHookingSuccessful &= !!Mhook_SetHookEx(&Real_ScrollWindowEx, Mine_ScrollWindowEx);
+    bHookingSuccessful &= !!Mhook_SetHookEx(&Real_BitBlt, Mine_BitBlt);
+    bHookingSuccessful &= !!Mhook_SetHookEx(&Real_GdiAlphaBlend, Mine_GdiAlphaBlend);
+    bHookingSuccessful &= !!Mhook_SetHookEx(&Real_DrawThemeBackground, Mine_DrawThemeBackground);
 
     bHookingSuccessful &= MH_EnableHook(MH_ALL_HOOKS) == MH_OK;
 
@@ -1665,7 +1965,6 @@ BOOL CMPlayerCApp::InitInstance()
     VERIFY(Mhook_SetHookEx(&Real_CreateFileA, Mine_CreateFileA)); // The internal splitter uses the right share mode anyway so this is no big deal
     VERIFY(Mhook_SetHookEx(&Real_LockWindowUpdate, Mine_LockWindowUpdate));
     VERIFY(Mhook_SetHookEx(&Real_mixerSetControlDetails, Mine_mixerSetControlDetails));
-
     MH_EnableHook(MH_ALL_HOOKS);
 
     CFilterMapper2::Init();
@@ -1923,11 +2222,16 @@ BOOL CMPlayerCApp::InitInstance()
         }
     }
 
-    m_s->UpdateSettings(); // update settings
-    m_s->LoadSettings(); // read settings
+    m_s->MigrateSettings(); // migrate old settings
+    m_s->LoadSettings();    // read settings
+    m_s->UpdateSettings();  // update settings
 
     #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
-    if (!m_s->bEnableCrashReporter) {
+    if (m_s->bEnableCrashReporter) {
+        if (!CrashReporter::IsEnabled()) { // failed
+            m_s->bEnableCrashReporter = false;
+        }
+    } else {
         DisableCrashReporter();
     }
     #endif
@@ -1935,7 +2239,7 @@ BOOL CMPlayerCApp::InitInstance()
     m_AudioRendererDisplayName_CL = _T("");
 
     if (!__super::InitInstance()) {
-        AfxMessageBox(_T("InitInstance failed!"));
+        MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization", L"MPC-HC", MB_ICONERROR | MB_OK);
         return FALSE;
     }
 
@@ -1945,15 +2249,28 @@ BOOL CMPlayerCApp::InitInstance()
     try {
         pFrame = DEBUG_NEW CMainFrame;
         if (!pFrame || !pFrame->LoadFrame(IDR_MAINFRAME, WS_OVERLAPPEDWINDOW | FWS_ADDTOTITLE, nullptr, nullptr)) {
-            MessageBox(nullptr, ResStr(IDS_FRAME_INIT_FAILED), m_pszAppName, MB_ICONERROR | MB_OK);
+            MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization", L"MPC-HC", MB_ICONERROR | MB_OK);
             return FALSE;
         }
     } catch (...) {
+        MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization", L"MPC-HC", MB_ICONERROR | MB_OK);
         return FALSE;
     }
 
     m_pMainWnd = pFrame;
-    pFrame->m_controls.LoadState();
+    if (!m_pMainWnd) {
+        MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization", L"MPC-HC", MB_ICONERROR | MB_OK);
+        return FALSE;
+    }
+
+    try {
+        pFrame->m_controls.LoadState();
+    } catch (...) {
+        MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization of its control bars", L"MPC-HC", MB_ICONERROR | MB_OK);
+        return FALSE;
+    }
+
+    CPoint borderAdjustDirection;
     pFrame->SetDefaultWindowRect((m_s->nCLSwitches & CLSW_MONITOR) ? m_s->iMonitor : 0);
     if (!m_s->slFiles.IsEmpty()) {
         pFrame->m_controls.DelayShowNotLoaded(true);
@@ -1976,6 +2293,16 @@ BOOL CMPlayerCApp::InitInstance()
     }
 
     pFrame->ActivateFrame(m_nCmdShow);
+
+    if (AfxGetAppSettings().HasFixedWindowSize() && IsWindows8OrGreater()) {//make adjustments for drop shadow frame
+        CRect rect, frame;
+        pFrame->GetWindowRect(&rect);
+        CRect diff = pFrame->GetInvisibleBorderSize();
+        if (!diff.IsRectNull()) {
+            rect.InflateRect(diff);
+            pFrame->SetWindowPos(nullptr, rect.left, rect.top, rect.Width(), rect.Height(), SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
 
     /* adipose 2019-11-12:
         LoadPlayList this used to be performed inside OnCreate,
@@ -2000,16 +2327,10 @@ BOOL CMPlayerCApp::InitInstance()
     if (m_s->fWinLirc) {
         m_s->WinLircClient.Connect(m_s->strWinLircAddr);
     }
-    m_s->UIceClient.SetHWND(m_pMainWnd->m_hWnd);
-    if (m_s->fUIce) {
-        m_s->UIceClient.Connect(m_s->strUIceAddr);
-    }
 
     if (UpdateChecker::IsAutoUpdateEnabled()) {
         UpdateChecker::CheckForUpdate(true);
     }
-
-    if (!m_pMainWnd) return false;
 
     SendCommandLine(m_pMainWnd->m_hWnd);
     RegisterHotkeys();
@@ -2162,11 +2483,13 @@ void CMPlayerCApp::RegisterHotkeys()
 
     if (m_s->fGlobalMedia) {
         POSITION pos = m_s->wmcmds.GetHeadPosition();
-
         while (pos) {
             const wmcmd& wc = m_s->wmcmds.GetNext(pos);
             if (wc.appcmd != 0) {
-                RegisterHotKey(m_pMainWnd->m_hWnd, wc.appcmd, 0, GetVKFromAppCommand(wc.appcmd));
+                UINT vkappcmd = GetVKFromAppCommand(wc.appcmd);
+                if (vkappcmd > 0) {
+                    RegisterHotKey(m_pMainWnd->m_hWnd, wc.appcmd, 0, vkappcmd);
+                }
             }
         }
     }
@@ -2176,7 +2499,6 @@ void CMPlayerCApp::UnregisterHotkeys()
 {
     if (m_s->fGlobalMedia) {
         POSITION pos = m_s->wmcmds.GetHeadPosition();
-
         while (pos) {
             const wmcmd& wc = m_s->wmcmds.GetNext(pos);
             if (wc.appcmd != 0) {
@@ -2188,7 +2510,24 @@ void CMPlayerCApp::UnregisterHotkeys()
 
 UINT CMPlayerCApp::GetVKFromAppCommand(UINT nAppCommand)
 {
+    // Note: Only a subset of AppCommands have a VirtualKey
     switch (nAppCommand) {
+        case APPCOMMAND_MEDIA_PLAY_PAUSE:
+            return VK_MEDIA_PLAY_PAUSE;
+        case APPCOMMAND_MEDIA_STOP:
+            return VK_MEDIA_STOP;
+        case APPCOMMAND_MEDIA_NEXTTRACK:
+            return VK_MEDIA_NEXT_TRACK;
+        case APPCOMMAND_MEDIA_PREVIOUSTRACK:
+            return VK_MEDIA_PREV_TRACK;
+        case APPCOMMAND_VOLUME_DOWN:
+            return VK_VOLUME_DOWN;
+        case APPCOMMAND_VOLUME_UP:
+            return VK_VOLUME_UP;
+        case APPCOMMAND_VOLUME_MUTE:
+            return VK_VOLUME_MUTE;
+        case APPCOMMAND_LAUNCH_MEDIA_SELECT:
+            return VK_LAUNCH_MEDIA_SELECT;
         case APPCOMMAND_BROWSER_BACKWARD:
             return VK_BROWSER_BACK;
         case APPCOMMAND_BROWSER_FORWARD:
@@ -2203,24 +2542,6 @@ UINT CMPlayerCApp::GetVKFromAppCommand(UINT nAppCommand)
             return VK_BROWSER_FAVORITES;
         case APPCOMMAND_BROWSER_HOME:
             return VK_BROWSER_HOME;
-        case APPCOMMAND_VOLUME_MUTE:
-            return VK_VOLUME_MUTE;
-        case APPCOMMAND_VOLUME_DOWN:
-            return VK_VOLUME_DOWN;
-        case APPCOMMAND_VOLUME_UP:
-            return VK_VOLUME_UP;
-        case APPCOMMAND_MEDIA_NEXTTRACK:
-            return VK_MEDIA_NEXT_TRACK;
-        case APPCOMMAND_MEDIA_PREVIOUSTRACK:
-            return VK_MEDIA_PREV_TRACK;
-        case APPCOMMAND_MEDIA_STOP:
-            return VK_MEDIA_STOP;
-        case APPCOMMAND_MEDIA_PLAY_PAUSE:
-            return VK_MEDIA_PLAY_PAUSE;
-        case APPCOMMAND_LAUNCH_MAIL:
-            return VK_LAUNCH_MAIL;
-        case APPCOMMAND_LAUNCH_MEDIA_SELECT:
-            return VK_LAUNCH_MEDIA_SELECT;
         case APPCOMMAND_LAUNCH_APP1:
             return VK_LAUNCH_APP1;
         case APPCOMMAND_LAUNCH_APP2:
@@ -2281,7 +2602,7 @@ void CMPlayerCApp::OnAppAbout()
 void CMPlayerCApp::SetClosingState()
 {
     m_fClosingState = true;
-#if USE_DRDUMP_CRASH_REPORTER & (MPC_VERSION_REV < 20)
+#if USE_DRDUMP_CRASH_REPORTER & (MPC_VERSION_REV < 10)
     DisableCrashReporter();
 #endif
 }
@@ -2405,7 +2726,7 @@ void CRemoteCtrlClient::ExecuteCommand(CStringA cmd, int repcnt)
     while (pos) {
         const wmcmd& wc = s.wmcmds.GetNext(pos);
         if ((repcnt == 0 && wc.rmrepcnt == 0 || wc.rmrepcnt > 0 && (repcnt % wc.rmrepcnt) == 0)
-                && (!wc.rmcmd.CompareNoCase(cmd) || wc.cmd == (WORD)strtol(cmd, nullptr, 10))) {
+                && (wc.rmcmd.CompareNoCase(cmd) == 0 || wc.cmd == (WORD)strtol(cmd, nullptr, 10))) {
             CAutoLock cAutoLock(&m_csLock);
             TRACE(_T("CRemoteCtrlClient (calling command): %s\n"), wc.GetName().GetString());
             m_pWnd->SendMessage(WM_COMMAND, wc.cmd);
@@ -2432,29 +2753,6 @@ void CWinLircClient::OnCommand(CStringA str)
             repcnt = strtol(token, nullptr, 16);
         } else if (j == 2) {
             ExecuteCommand(token, repcnt);
-        }
-    }
-}
-
-// CUIceClient
-
-CUIceClient::CUIceClient()
-{
-}
-
-void CUIceClient::OnCommand(CStringA str)
-{
-    TRACE(_T("CUIceClient (OnCommand): %S\n"), str.GetString());
-
-    CStringA cmd;
-    int i = 0, j = 0;
-    for (CStringA token = str.Tokenize("|", i);
-            !token.IsEmpty();
-            token = str.Tokenize("|", i), j++) {
-        if (j == 0) {
-            cmd = token;
-        } else if (j == 1) {
-            ExecuteCommand(cmd, strtol(token, nullptr, 16));
         }
     }
 }

@@ -337,8 +337,8 @@ static const AM_MEDIA_TYPE mt_Subtitle = {
 static const CLSID CLSID_BDA_MPEG2_TIF =
 {0xFC772AB0, 0x0C7F, 0x11D3, {0x8F, 0xF2, 0x00, 0xA0, 0xC9, 0x22, 0x4C, 0xF4}};
 
-CFGManagerBDA::CFGManagerBDA(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd)
-    : CFGManagerPlayer(pName, pUnk, hWnd)
+CFGManagerBDA::CFGManagerBDA(HWND hWnd)
+    : CFGManagerPlayer(_T("CFGManagerBDA"), L"", hWnd)
 {
     LOG(_T("---------------------------------------------------------------->"));
     LOG(_T("Starting session..."));
@@ -709,7 +709,7 @@ STDMETHODIMP CFGManagerBDA::SetFrequency(ULONG ulFrequency, ULONG ulBandwidth, U
     CheckPointer(m_pBDAFreq, E_FAIL);
 
     CheckAndLogBDA(m_pBDAControl->StartChanges(), _T("  SetFrequency StartChanges"));
-    if (ulSymbolRate != 0) {
+    if (ulSymbolRate != 0 && m_pBDADemodulator) {
         CheckAndLogBDANoRet(m_pBDADemodulator->put_SymbolRate(&ulSymbolRate), _T(" SetFrequency put_SymbolRate"));
     }
     CheckAndLogBDANoRet(m_pBDAFreq->put_FrequencyMultiplier(1000), _T("  SetFrequency put_FrequencyMultiplier"));
@@ -976,7 +976,13 @@ STDMETHODIMP CFGManagerBDA::Info(long lIndex, AM_MEDIA_TYPE** ppmt, DWORD* pdwFl
 
         if (pStreamInfo && pStream && pCurrentStream) {
             if (ppmt) {
-                *ppmt = CreateMediaType(pStream->GetMediaType());
+                const AM_MEDIA_TYPE* pMT = pStream->GetMediaType();
+                if (pMT) {
+                    *ppmt = CreateMediaType(pMT);
+                } else {
+                    *ppmt = nullptr;
+                    return E_FAIL;
+                }
             }
             if (pdwFlags) {
                 *pdwFlags = (pCurrentStream->GetMappedPID() == pStreamInfo->ulPID) ? AMSTREAMSELECTINFO_ENABLED | AMSTREAMSELECTINFO_EXCLUSIVE : 0;
@@ -1275,6 +1281,10 @@ HRESULT CFGManagerBDA::SwitchStream(BDA_STREAM_TYPE nOldType, BDA_STREAM_TYPE nN
     CComPtr<IPin> pInPin;
     if (pOldOut && pFGNew) {
         pOldOut->ConnectedTo(&pInPin);
+        if (!pInPin) {
+            ASSERT(false);
+            return E_UNEXPECTED;
+        }
         CComPtr<IPin> pNewOut = GetFirstPin(pFGNew, PINDIR_OUTPUT);
         CComPtr<IPinConnection> pNewOutDynamic;
 

@@ -30,6 +30,7 @@
 #include "CMPCThemeComboBox.h"
 #include "CMPCThemeSpinButtonCtrl.h"
 #include "CMPCThemePlayerListCtrl.h"
+#include "FloatEdit.h"
 
 class SettingsBase
 {
@@ -182,17 +183,18 @@ private:
     enum { IDD = IDD_PPAGEADVANCED };
 
     enum ADVANCED_SETTINGS {
-        HIDE_WINDOWED,
-        MODERNSEEKBAR_HEIGHT,
-        USE_LEGACY_TOOLBAR,
         RECENT_FILES_NB,
         FILE_POS_LONGER,
         FILE_POS_AUDIO,
+        FILE_POS_PLAYLIST,
+        FILE_POS_TRACK_SELECTION,
         FULLSCREEN_SEPARATE_CONTROLS,
         COVER_SIZE_LIMIT,
         BLOCK_VSFILTER,
         BLOCK_RDP,
         LOOP_FOLDER_NEXT_FILE,
+        OSD_TRANSPARENCY,
+        OSD_BORDER,
         USE_YDL,
         YDL_MAX_HEIGHT,
         YDL_VIDEO_FORMAT,
@@ -228,16 +230,22 @@ private:
         USE_FREETYPE,
         USE_MEDIAINFO_LOAD_FILE_DURATION,
         CAPTURE_DEINTERLACE,
+        PAUSE_WHILE_DRAGGING_SEEKBAR,
+        CONFIRM_FILE_DELETE,
+        LIBASS_FOR_SRT,
+        SHOW_VOLUME_PERCENTAGE,
     };
 
     enum {
         COL_NAME,
-        COL_VALUE
+        COL_VALUE,
+        COL_DUMMYCOL //use to block value column from oversizing it
     };
 
     CFont m_fontBold;
     CMPCThemeComboBox m_comboBox;
     CMPCThemeSpinButtonCtrl m_spinButtonCtrl;
+    CMPCThemeDynamicEdit m_dynamicEdit;
 
     std::map<ADVANCED_SETTINGS, std::shared_ptr<SettingsBase>> m_hiddenOptions;
 

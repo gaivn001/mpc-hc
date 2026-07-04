@@ -55,6 +55,7 @@ public:
     double     fontShiftX, fontShiftY;
 
     RelativeTo relativeTo;
+    bool hasAnsiStyleName;
 
 #if USE_LIBASS
     // libass stuff
@@ -80,4 +81,12 @@ public:
 
     friend CString& operator <<= (CString& style, const STSStyle& s);
     friend STSStyle& operator <<= (STSStyle& s, const CString& style);
+};
+
+class CSTSStyleMap : public CAtlMap<CString, STSStyle*, CStringElementTraits<CString>>
+{
+public:
+    CSTSStyleMap() {}
+    virtual ~CSTSStyleMap() { Free(); }
+    void Free();
 };

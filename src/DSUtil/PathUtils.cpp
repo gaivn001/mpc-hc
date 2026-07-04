@@ -117,6 +117,9 @@ namespace PathUtils
                 case _T('|'):
                 case _T('?'):
                 case _T('*'):
+                case _T('\r'):
+                case _T('\n'):
+                case _T('\t'):
                     buff[i] = replacementChar;
                     break;
                 default:
@@ -261,7 +264,7 @@ namespace PathUtils
 
     bool IsURL(CString& fn)
     {
-        return fn.Find(_T("://")) > 1;
+        return (fn.Find(_T("://")) > 1) && (fn.Left(5) != L"file:");
     }
 
     bool IsFullFilePath(CString& fn)

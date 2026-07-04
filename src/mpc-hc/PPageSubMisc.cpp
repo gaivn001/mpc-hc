@@ -135,6 +135,7 @@ BOOL CPPageSubMisc::OnInitDialog()
         PostMessage(WM_SUPPORTED_LANGUAGES_READY); // Notify the window that languages have been fetched
     });
 
+    AdjustDynamicWidgets();
     //    EnableToolTips(TRUE);
     CreateToolTip();
     m_wndToolTip.AddTool(GetDlgItem(IDC_EDIT2), ResStr(IDS_SUB_AUTODL_IGNORE_TOOLTIP));
@@ -213,7 +214,7 @@ void CPPageSubMisc::OnRightClick(NMHDR* pNMHDR, LRESULT* pResult)
             COPY_URL
         };
 
-        CMenu m;
+        CMPCThemeMenu m;
         m.CreatePopupMenu();
         m.AppendMenu(MF_STRING | (provider.Flags(SPF_LOGIN) ? MF_ENABLED : MF_DISABLED), SET_CREDENTIALS, ResStr(IDS_SUBMENU_SETUP));
         m.AppendMenu(MF_STRING | (provider.Flags(SPF_LOGIN) && provider.UserName().length() ? MF_ENABLED : MF_DISABLED), RESET_CREDENTIALS, ResStr(IDS_SUBMENU_RESET));
@@ -227,6 +228,9 @@ void CPPageSubMisc::OnRightClick(NMHDR* pNMHDR, LRESULT* pResult)
         CPoint pt = lpnmlv->ptAction;
         ::MapWindowPoints(lpnmlv->hdr.hwndFrom, HWND_DESKTOP, &pt, 1);
 
+        if (AppNeedsThemedControls()) {
+            m.fulfillThemeReqs();
+        }
         switch (m.TrackPopupMenu(TPM_LEFTBUTTON | TPM_RETURNCMD, pt.x, pt.y, this)) {
             case OPEN_URL:
                 provider.OpenUrl();
@@ -248,7 +252,14 @@ void CPPageSubMisc::OnRightClick(NMHDR* pNMHDR, LRESULT* pResult)
                     provider.LogOut();
                     provider.UserName(static_cast<const char*>(UTF16To8(szUser)));
                     provider.Password(static_cast<const char*>(UTF16To8(szPass)));
-                    m_list.SetItemText(lpnmlv->iItem, 1, szUser);
+                    if (provider.LoginInternal()) {
+                        m_list.SetItemText(lpnmlv->iItem, 1, szUser);
+                    } else {
+                        // login failed
+                        provider.UserName("");
+                        provider.Password("");
+                        m_list.SetItemText(lpnmlv->iItem, 1, _T(""));
+                    }
                     SetModified();
                 }
                 break;
@@ -299,7 +310,7 @@ void CPPageSubMisc::OnItemChanged(NMHDR* pNMHDR, LRESULT* pResult)
 {
     LPNMLISTVIEW pNMLV = reinterpret_cast<LPNMLISTVIEW>(pNMHDR);
 
-    int provider_count = m_pSubtitlesProviders->Providers().size();
+    int provider_count = (int) m_pSubtitlesProviders->Providers().size();
     for (int i = 0; i < provider_count; i++) {
         if (pNMLV->iItem == i && pNMLV->uNewState == 8192) {
             auto& subprovider = *m_pSubtitlesProviders->Providers()[i].get();
@@ -315,8 +326,12 @@ void CPPageSubMisc::OnItemChanged(NMHDR* pNMHDR, LRESULT* pResult)
                     } else {
                         msg = L"You should enter your OpenSubtitles login information to continue.\r\n\r\n" \
                             "If you do not yet have an OpenSubtitles account, you can create a free account on http://www.opensubtitles.com\r\n\r\n" \
-                            "Click OK if you have an account and want to fill in your login details.\r\n\r\n" \
-                            "Click CANCEL to use this subtitle search provider without login. Anonymous usage is restricted to 5 downloads per day.";
+                            "Click OK if you have an account and want to fill in your login details.\r\n" \
+                            "Click CANCEL to use this subtitle search provider without login.\r\n\r\n" \
+                            "Important warning:\r\n" \
+                            "There is a maximum amount of daily downloads for all global anonymous users combined.\r\n" \
+                            "This quota means that downloads are very likely to fail if you do not use a login.\r\n" \
+                            "A login is also required if you wish to use this provider for automatic downloads.";
                         allow_anon = true;
                     }
                     if (AfxMessageBox(msg, MB_OKCANCEL | MB_ICONINFORMATION) == IDCANCEL) {
@@ -336,7 +351,15 @@ void CPPageSubMisc::OnItemChanged(NMHDR* pNMHDR, LRESULT* pResult)
                         subprovider.LogOut();
                         subprovider.UserName(static_cast<const char*>(UTF16To8(szUser)));
                         subprovider.Password(static_cast<const char*>(UTF16To8(szPass)));
-                        m_list.SetItemText(pNMLV->iItem, 1, szUser);
+                        if (subprovider.LoginInternal()) {
+                            m_list.SetItemText(pNMLV->iItem, 1, szUser);
+                        } else {
+                            // login failed
+                            subprovider.UserName("");
+                            subprovider.Password("");
+                            m_list.SetItemText(pNMLV->iItem, 1, _T(""));
+                            ListView_SetCheckState(pNMHDR->hwndFrom, i, FALSE);
+                        }
                     } else if (!allow_anon) {
                         ListView_SetCheckState(pNMHDR->hwndFrom, i, FALSE);
                         return;
@@ -358,4 +381,9 @@ int CALLBACK CPPageSubMisc::SortCompare(LPARAM lParam1, LPARAM lParam2, LPARAM l
     size_t left = ((SubtitlesProvider*)list.GetItemData((int)lParam1))->Index();
     size_t right = ((SubtitlesProvider*)list.GetItemData((int)lParam2))->Index();
     return int(left - right);
+}
+
+void CPPageSubMisc::AdjustDynamicWidgets() {
+    AdjustDynamicWidgetPair(this, IDC_STATIC1, IDC_EDIT2);
+    AdjustDynamicWidgetPair(this, IDC_STATIC2, IDC_EDIT3);
 }

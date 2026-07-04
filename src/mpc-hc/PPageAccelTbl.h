@@ -40,10 +40,6 @@ private:
         COL_CMD,
         COL_KEY,
         COL_ID,
-        COL_MOUSE_MODIFIER,
-        COL_MOUSE,
-        COL_MOUSE_FS_MODIFIER,
-        COL_MOUSE_FS,
         COL_APPCMD,
         COL_RMCMD,
         COL_RMREPCNT
@@ -54,8 +50,6 @@ private:
     CList<wmcmd> m_wmcmds;
 
 	void UpdateKeyDupFlags();
-	void UpdateMouseDupFlags();
-	void UpdateMouseFSDupFlags();
 	void UpdateAppcmdDupFlags();
 	void UpdateRmcmdDupFlags();
 	void UpdateAllDupFlags();
@@ -75,17 +69,12 @@ private:
     CString m_WinLircAddr;
     CMPCThemeEdit m_WinLircEdit;
     CMPCThemeStaticLink m_WinLircLink;
-    BOOL m_fUIce;
-    CString m_UIceAddr;
-    CMPCThemeEdit m_UIceEdit;
     CMPCThemeEdit filterEdit;
-    CMPCThemeStaticLink m_UIceLink;
     UINT_PTR m_nStatusTimerID, filterTimerID;
     BOOL m_fGlobalMedia;
 
     static CString MakeAccelModLabel(BYTE fVirt);
     static CString MakeAccelShortcutLabel(const ACCEL& a);
-    static CString MakeMouseButtonLabel(UINT mouse);
     static CString MakeAppCommandLabel(UINT id);
 
     void SetupList(bool allowResize = true);

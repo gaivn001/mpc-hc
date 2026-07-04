@@ -76,7 +76,7 @@
       <SupportUnloadOfDelayLoadedDLL>true</SupportUnloadOfDelayLoadedDLL>
     </Link>
     <ClCompile>
-      <AdditionalIncludeDirectories>..\..\include;..\DSUtil;..\filters\renderer\VideoRenderers;..\thirdparty;..\thirdparty\AudioTools;..\thirdparty\MediaInfo\library\Source;..\thirdparty\freetype2\freetype2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>..\..\include;..\DSUtil;..\filters\renderer\VideoRenderers;..\thirdparty;..\thirdparty\AudioTools;..\thirdparty\MediaInfo\library\Source;..\thirdparty\freetype2\freetype2\include;..\thirdparty\ResizableLib\ResizableLib;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Manifest>
       <AdditionalManifestFiles>$(ProjectDir)res\mpc-hc.exe.manifest %(AdditionalManifestFiles)</AdditionalManifestFiles>
@@ -123,6 +123,18 @@
       <LinkLibraryDependencies>false</LinkLibraryDependencies>
     </ProjectReference>
   </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="$(Configuration.Contains('Lite')) and '$(Platform)'=='x64'">
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)Lang" if exist "$(SolutionDir)bin\mpc-hc_x64\Lang" mklink /J "$(OutDir)Lang" "$(SolutionDir)bin\mpc-hc_x64\Lang"
+if not exist "$(OutDir)LAVFilters64" if exist "$(SolutionDir)bin\mpc-hc_x64\LAVFilters64" mklink /J "$(OutDir)LAVFilters64" "$(SolutionDir)bin\mpc-hc_x64\LAVFilters64"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="$(Configuration.Contains('Lite')) and '$(Platform)'=='Win32'">
+    <PostBuildEvent>
+      <Command>if not exist "$(OutDir)Lang" if exist "$(SolutionDir)bin\mpc-hc_x86\Lang" mklink /J "$(OutDir)Lang" "$(SolutionDir)bin\mpc-hc_x86\Lang"
+if not exist "$(OutDir)LAVFilters" if exist "$(SolutionDir)bin\mpc-hc_x86\LAVFilters" mklink /J "$(OutDir)LAVFilters" "$(SolutionDir)bin\mpc-hc_x86\LAVFilters"</Command>
+    </PostBuildEvent>
+  </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="!$(Configuration.Contains('Lite'))">
     <Link>
       <AdditionalDependencies>RARFileSource.res;%(AdditionalDependencies)</AdditionalDependencies>
@@ -132,6 +144,7 @@
     <ClCompile Include="..\thirdparty\MessageBoxDialog\MessageBoxDialog.cpp" />
     <ClCompile Include="..\thirdparty\XeScrollBar\XeScrollBarBase.cpp" />
     <ClCompile Include="AboutDlg.cpp" />
+    <ClCompile Include="AddCommandDlg.cpp" />
     <ClCompile Include="AppSettings.cpp" />
     <ClCompile Include="AuthDlg.cpp" />
     <ClCompile Include="BaseGraph.cpp" />
@@ -140,7 +153,12 @@
     <ClCompile Include="CMPCThemeFrameWnd.cpp" />
     <ClCompile Include="CMPCThemeInternalPropertyPageWnd.cpp" />
     <ClCompile Include="CMPCThemeMiniDockFrameWnd.cpp" />
+    <ClCompile Include="CMPCThemeModelessResizableDialog.cpp" />
+    <ClCompile Include="CMPCThemeProgressCtrl.cpp" />
     <ClCompile Include="CMPCThemePropPageButton.cpp" />
+    <ClCompile Include="CMPCThemeResizablePropertyPage.cpp" />
+    <ClCompile Include="CMPCThemeResizablePropertySheet.cpp" />
+    <ClCompile Include="CMPCThemeScrollBarRenderer.cpp" />
     <ClCompile Include="CMPCThemeTitleBarControlButton.cpp" />
     <ClCompile Include="CMPCThemeUtil.cpp" />
     <ClCompile Include="CMPCThemeComboBox.cpp" />
@@ -187,6 +205,7 @@
     <ClCompile Include="CShockwaveFlash.cpp" />
     <ClCompile Include="DebugShadersDlg.cpp" />
     <ClCompile Include="DeinterlacerFilter.cpp" />
+    <ClCompile Include="DpiAwareResizableDialog.cpp" />
     <ClCompile Include="DpiHelper.cpp" />
     <ClCompile Include="DVBChannel.cpp" />
     <ClCompile Include="EditListEditor.cpp" />
@@ -219,6 +238,7 @@
     <ClCompile Include="Monitors.cpp" />
     <ClCompile Include="MouseTouch.cpp" />
     <ClCompile Include="MouseWndWithArtView.cpp" />
+    <ClCompile Include="MPCFolderPickerDialog.cpp" />
     <ClCompile Include="MPCPngImage.cpp" />
     <ClCompile Include="Mpeg2SectionData.cpp" />
     <ClCompile Include="mplayerc.cpp" />
@@ -226,6 +246,7 @@
     <ClCompile Include="OpenDirHelper.cpp" />
     <ClCompile Include="OpenDlg.cpp" />
     <ClCompile Include="OpenFileDlg.cpp" />
+    <ClCompile Include="OSD.cpp" />
     <ClCompile Include="PlayerBar.cpp" />
     <ClCompile Include="PlayerCaptureBar.cpp" />
     <ClCompile Include="PlayerCaptureDialog.cpp" />
@@ -259,6 +280,7 @@
     <ClCompile Include="PPageInternalFilters.cpp" />
     <ClCompile Include="PPageLogo.cpp" />
     <ClCompile Include="PPageMisc.cpp" />
+    <ClCompile Include="PPageMouse.cpp" />
     <ClCompile Include="PPageOutput.cpp" />
     <ClCompile Include="PPagePlayback.cpp" />
     <ClCompile Include="PPagePlayer.cpp" />
@@ -269,8 +291,11 @@
     <ClCompile Include="PPageSubtitles.cpp" />
     <ClCompile Include="PPageSync.cpp" />
     <ClCompile Include="PPageTheme.cpp" />
+    <ClCompile Include="PPageToolBar.cpp" />
+    <ClCompile Include="PPageToolBarLayout.cpp" />
     <ClCompile Include="PPageTweaks.cpp" />
     <ClCompile Include="PPageWebServer.cpp" />
+    <ClCompile Include="RarEntrySelectorDialog.cpp" />
     <ClCompile Include="RegFilterChooserDlg.cpp" />
     <ClCompile Include="SaveDlg.cpp" />
     <ClCompile Include="SaveImageDialog.cpp" />
@@ -280,8 +305,8 @@
     <ClCompile Include="SelectMediaType.cpp" />
     <ClCompile Include="Shaders.cpp" />
     <ClCompile Include="ShockwaveGraph.cpp" />
-    <ClCompile Include="SkypeMoodMsgHandler.cpp" />
     <ClCompile Include="MediaTransControls.cpp" />
+    <ClCompile Include="STB_Image.cpp" />
     <ClCompile Include="SVGImage.cpp" />
     <ClCompile Include="Translations.cpp" />
     <ClCompile Include="StaticLink.cpp" />
@@ -293,20 +318,17 @@
     <ClCompile Include="SubtitlesProvider.cpp" />
     <ClCompile Include="SubtitlesProviders.cpp" />
     <ClCompile Include="SubtitlesProvidersUtils.cpp" />
-    <ClCompile Include="SubtitleUpDlg.cpp">
-      <ExcludedFromBuild>true</ExcludedFromBuild>
-    </ClCompile>
     <ClCompile Include="TextPassThruFilter.cpp" />
     <ClCompile Include="TunerScanDlg.cpp" />
     <ClCompile Include="UpdateChecker.cpp" />
     <ClCompile Include="UpdateCheckerDlg.cpp" />
     <ClCompile Include="VersionInfo.cpp" />
     <ClCompile Include="vkCodes.cpp" />
-    <ClCompile Include="VMROSD.cpp" />
     <ClCompile Include="VolumeCtrl.cpp" />
     <ClCompile Include="WebClientSocket.cpp" />
     <ClCompile Include="WebServer.cpp" />
     <ClCompile Include="WebServerSocket.cpp" />
+    <ClCompile Include="WicUtils.cpp" />
     <ClCompile Include="WinHotkeyCtrl.cpp" />
     <ClCompile Include="..\thirdparty\XmlRpc4Win\TimXmlRpc.cpp">
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
@@ -318,6 +340,7 @@
     <ClInclude Include="..\thirdparty\MessageBoxDialog\MessageBoxDialog.h" />
     <ClInclude Include="..\thirdparty\XeScrollBar\xescrollbarbase.h" />
     <ClInclude Include="AboutDlg.h" />
+    <ClInclude Include="AddCommandDlg.h" />
     <ClInclude Include="AppSettings.h" />
     <ClInclude Include="AuthDlg.h" />
     <ClInclude Include="BaseGraph.h" />
@@ -326,7 +349,12 @@
     <ClInclude Include="CMPCThemeFrameWnd.h" />
     <ClInclude Include="CMPCThemeInternalPropertyPageWnd.h" />
     <ClInclude Include="CMPCThemeMiniDockFrameWnd.h" />
+    <ClInclude Include="CMPCThemeModelessResizableDialog.h" />
+    <ClInclude Include="CMPCThemeProgressCtrl.h" />
     <ClInclude Include="CMPCThemePropPageButton.h" />
+    <ClInclude Include="CMPCThemeResizablePropertyPage.h" />
+    <ClInclude Include="CMPCThemeResizablePropertySheet.h" />
+    <ClInclude Include="CMPCThemeScrollBarRenderer.h" />
     <ClInclude Include="CMPCThemeTitleBarControlButton.h" />
     <ClInclude Include="CMPCThemeUtil.h" />
     <ClInclude Include="CMPCThemeComboBox.h" />
@@ -374,6 +402,7 @@
     <ClInclude Include="CShockwaveFlash.h" />
     <ClInclude Include="DebugShadersDlg.h" />
     <ClInclude Include="DeinterlacerFilter.h" />
+    <ClInclude Include="DpiAwareResizableDialog.h" />
     <ClInclude Include="DpiHelper.h" />
     <ClInclude Include="DVBChannel.h" />
     <ClInclude Include="EditListEditor.h" />
@@ -395,6 +424,7 @@
     <ClInclude Include="FullscreenWnd.h" />
     <ClInclude Include="GoToDlg.h" />
     <ClInclude Include="GraphThread.h" />
+    <ClInclude Include="MemoryDCBuffer.h" />
     <ClInclude Include="MediaTransControls.h" />
     <ClInclude Include="Ifo.h" />
     <ClInclude Include="IGraphBuilder2.h" />
@@ -412,6 +442,7 @@
     <ClInclude Include="MouseTouch.h" />
     <ClInclude Include="MouseWndWithArtView.h" />
     <ClInclude Include="MpcApi.h" />
+    <ClInclude Include="MPCFolderPickerDialog.h" />
     <ClInclude Include="MPCPngImage.h" />
     <ClInclude Include="Mpeg2SectionData.h" />
     <ClInclude Include="mplayerc.h" />
@@ -419,6 +450,7 @@
     <ClInclude Include="OpenDirHelper.h" />
     <ClInclude Include="OpenDlg.h" />
     <ClInclude Include="OpenFileDlg.h" />
+    <ClInclude Include="OSD.h" />
     <ClInclude Include="PlayerBar.h" />
     <ClInclude Include="PlayerCaptureBar.h" />
     <ClInclude Include="PlayerCaptureDialog.h" />
@@ -452,6 +484,7 @@
     <ClInclude Include="PPageInternalFilters.h" />
     <ClInclude Include="PPageLogo.h" />
     <ClInclude Include="PPageMisc.h" />
+    <ClInclude Include="PPageMouse.h" />
     <ClInclude Include="PPageOutput.h" />
     <ClInclude Include="PPagePlayback.h" />
     <ClInclude Include="PPagePlayer.h" />
@@ -462,8 +495,11 @@
     <ClInclude Include="PPageSubtitles.h" />
     <ClInclude Include="PPageSync.h" />
     <ClInclude Include="PPageTheme.h" />
+    <ClInclude Include="PPageToolBar.h" />
+    <ClInclude Include="PPageToolBarLayout.h" />
     <ClInclude Include="PPageTweaks.h" />
     <ClInclude Include="PPageWebServer.h" />
+    <ClInclude Include="RarEntrySelectorDialog.h" />
     <ClInclude Include="RegFilterChooserDlg.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="SaveDlg.h" />
@@ -475,7 +511,6 @@
     <ClInclude Include="SettingsDefines.h" />
     <ClInclude Include="Shaders.h" />
     <ClInclude Include="ShockwaveGraph.h" />
-    <ClInclude Include="SkypeMoodMsgHandler.h" />
     <ClInclude Include="StaticLink.h" />
     <ClInclude Include="StatusLabel.h" />
     <ClInclude Include="stdafx.h" />
@@ -484,7 +519,6 @@
     <ClInclude Include="SubtitlesProvider.h" />
     <ClInclude Include="SubtitlesProviders.h" />
     <ClInclude Include="SubtitlesProvidersUtils.h" />
-    <ClInclude Include="SubtitleUpDlg.h" />
     <ClInclude Include="SVGImage.h" />
     <ClInclude Include="TextPassThruFilter.h" />
     <ClInclude Include="TimerWrappers.h" />
@@ -495,11 +529,11 @@
     <ClInclude Include="UpdateCheckerDlg.h" />
     <ClInclude Include="VersionInfo.h" />
     <ClInclude Include="vkCodes.h" />
-    <ClInclude Include="VMROSD.h" />
     <ClInclude Include="VolumeCtrl.h" />
     <ClInclude Include="WebClientSocket.h" />
     <ClInclude Include="WebServer.h" />
     <ClInclude Include="WebServerSocket.h" />
+    <ClInclude Include="WicUtils.h" />
     <ClInclude Include="WinHotkeyCtrl.h" />
     <ClInclude Include="..\thirdparty\XmlRpc4Win\timxmlrpc.h" />
     <ClInclude Include="YoutubeDL.h" />

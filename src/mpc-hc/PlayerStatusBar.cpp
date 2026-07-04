@@ -37,6 +37,8 @@ CPlayerStatusBar::CPlayerStatusBar(CMainFrame* pMainFrame)
     , m_time(pMainFrame->m_dpi, true, false)
     , m_bmid(0)
     , m_hIcon(0)
+    , m_rtNow(0LL)
+    , m_rtDur(0LL)
     , m_time_rect(-1, -1, -1, -1)
 {
     EventRouter::EventSelection fires;
@@ -151,58 +153,53 @@ void CPlayerStatusBar::EventCallback(MpcEvent ev)
 
 void CPlayerStatusBar::Relayout()
 {
-    BITMAP bm {};
-    if (m_bm.m_hObject) {
-        m_bm.GetBitmap(&bm);
-    }
+    const CAppSettings& s = AfxGetAppSettings();
+    CRect rfull;
+    GetClientRect(rfull);
 
-    CString str;
-    CRect r, r2;
-
-    GetClientRect(r);
-
+    if (s.bShowAudioFormatInStatusbar) {
+        rfull.DeflateRect(8, 4, 8, 4);
+    } else {
+        BITMAP bm{};
+        if (m_bm.m_hObject) {
+            m_bm.GetBitmap(&bm);
+        }
 #if 0
-    if (m_type.GetIcon()) {
-        r2.SetRect(6, r.top + 4, 6 + m_pMainFrame->m_dpi.ScaleX(16), r.bottom - 4);
-        m_type.MoveWindow(r2);
-    }
+        if (m_type.GetIcon()) {
+            CRect rtype;
+            rtype.SetRect(6, rfull.top + 4, 6 + m_pMainFrame->m_dpi.ScaleX(16), rfull.bottom - 4);
+            m_type.MoveWindow(rtype);
+        }
 
-    r.DeflateRect(11 + m_pMainFrame->m_dpi.ScaleX(16), 5, bm.bmWidth + 8, 4);
+        rfull.DeflateRect(11 + m_pMainFrame->m_dpi.ScaleX(16), 5, bm.bmWidth + 8, 4);
 #else
-    r.DeflateRect(8, 5, bm.bmWidth + 8, 4);
+        rfull.DeflateRect(8, 4, bm.bmWidth + 8, 4);
 #endif
+    }
 
     if (CDC* pDC = m_time.GetDC()) {
         CFont* pOld = pDC->SelectObject(&m_time.GetFont());
+        CRect rtime = rfull;
+        CString str;
         m_time.GetWindowText(str);
-        r2 = r;
-        r2.left = r2.right - pDC->GetTextExtent(str).cx;
-        m_time.MoveWindow(&r2, FALSE);
-        m_time_rect = r2;
+        if (str.IsEmpty()) {
+            rtime.left = rtime.right;
+        } else {
+            rtime.left = rtime.right - pDC->GetTextExtent(str).cx;
+        }
+        m_time.MoveWindow(&rtime, FALSE);
+        m_time_rect = rtime;
         pDC->SelectObject(pOld);
         m_time.ReleaseDC(pDC);
-    } else {
-        ASSERT(FALSE);
     }
 
-    if (CDC* pDC = m_status.GetDC()) {
-        CFont* pOld = pDC->SelectObject(&m_status.GetFont());
-        m_status.GetWindowText(str);
-        r2 = r;
-        r2.right = r2.left + pDC->GetTextExtent(str).cx;
-        // If the text is too long, ensure it won't overlap
-        // with the timer. Ellipses will be added if needed.
-        if (r2.right >= m_time_rect.left) {
-            r2.right = m_time_rect.left - 1;
-        }
-        m_status.MoveWindow(&r2, FALSE);
-        pDC->SelectObject(pOld);
-        m_status.ReleaseDC(pDC);
-    } else {
-        ASSERT(FALSE);
+    CRect rstatus = rfull;
+    if (m_time_rect.left > 0) {
+        rstatus.right = m_time_rect.left - 8;
     }
+    m_status.MoveWindow(&rstatus, FALSE);
 
-    InvalidateRect(r);
+    InvalidateRect(rfull);
     UpdateWindow();
 }
 
@@ -278,6 +275,16 @@ CString CPlayerStatusBar::PreparePathStatusMessage(CPath path)
     return path;
 }
 
+REFERENCE_TIME CPlayerStatusBar::GetTimerCurPos()
+{
+    return m_rtNow;
+}
+
+REFERENCE_TIME CPlayerStatusBar::GetTimerDuration()
+{
+    return m_rtDur;
+}
+
 CString CPlayerStatusBar::GetStatusTimer() const
 {
     CString strResult;
@@ -303,6 +310,9 @@ void CPlayerStatusBar::SetStatusTimer(REFERENCE_TIME rtNow, REFERENCE_TIME rtDur
     CString str;
     CString posstr;
     const CAppSettings& s = AfxGetAppSettings();
+
+    m_rtNow = rtNow;
+    m_rtDur = rtDur;
 
     if (rtDur > 0) {
         REFERENCE_TIME rtRem = rtDur - rtNow;
@@ -484,6 +494,7 @@ void CPlayerStatusBar::OnSize(UINT nType, int cx, int cy)
 void CPlayerStatusBar::OnLButtonDown(UINT nFlags, CPoint point)
 {
     CMainFrame* pFrame = ((CMainFrame*)GetParentFrame());
+    pFrame->RestoreFocus();
 
     WINDOWPLACEMENT wp;
     wp.length = sizeof(wp);
@@ -518,15 +529,6 @@ BOOL CPlayerStatusBar::OnSetCursor(CWnd* pWnd, UINT nHitTest, UINT message)
     if (m_time_rect.PtInRect(p) && !IsMenu(m_timerMenu)) {
         SetCursor(LoadCursor(nullptr, IDC_HAND));
         return TRUE;
-    }
-
-    if (!pFrame->m_fFullScreen && wp.showCmd != SW_SHOWMAXIMIZED) {
-        CRect r;
-        GetClientRect(r);
-        if (p.x >= r.Width() - r.Height() && !pFrame->IsCaptionHidden()) {
-            SetCursor(LoadCursor(nullptr, IDC_SIZENWSE));
-            return TRUE;
-        }
     }
 
     return CDialogBar::OnSetCursor(pWnd, nHitTest, message);

@@ -3,14 +3,15 @@
 # This file is distributed under the same license as the MPC-HC package.
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
-# Trần Anh Minh <anhminhvks@yahoo.com>, 2022
+# Trần Anh Minh <anhminhvks@yahoo.com>, 2024
+# hoanghuy309 <hoanghuy309@gmail.com>, 2025
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2023-11-03 23:11:00+0000\n"
+"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Trần Anh Minh <anhminhvks@yahoo.com>, 2022\n"
+"Last-Translator: hoanghuy309 <hoanghuy309@gmail.com>, 2025\n"
 "Language-Team: Vietnamese (https://app.transifex.com/mpchc/teams/106126/vi/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -181,10 +182,6 @@ msgstr "&200%"
 msgctxt "ID_VIEW_ZOOM_AUTOFIT"
 msgid "Auto &Fit"
 msgstr "Tự động &phù hợp"
-
-msgctxt "ID_VIEW_ZOOM_AUTOFIT_LARGER"
-msgid "Auto Fit (&Larger Only)"
-msgstr "Tự động phù hợp (&Chỉ lớn hơn)"
 
 msgctxt "POPUP"
 msgid "R&enderer Settings"
@@ -444,7 +441,7 @@ msgstr "&Điều chỉnh độ chính xác AR của màn hình/desktop"
 
 msgctxt "POPUP"
 msgid "P&nS Frame Adjust"
-msgstr ""
+msgstr "PnS điều chỉnh khung"
 
 msgctxt "ID_VIEW_INCSIZE"
 msgid "&Increase Size"
@@ -540,11 +537,11 @@ msgstr "&Phát"
 
 msgctxt "ID_PLAY_PLAYPAUSE"
 msgid "&Play/Pause"
-msgstr "&Phát/Tạm ngừng"
+msgstr "&Phát/Tạm dừng"
 
 msgctxt "ID_PLAY_STOP"
 msgid "&Stop"
-msgstr "&Ngừng"
+msgstr "&Dừng"
 
 msgctxt "ID_PLAY_FRAMESTEP"
 msgid "Fra&me Step"
@@ -614,6 +611,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_150"
 msgid "1.50 x"
 msgstr "1.50 lần"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_175"
+msgid "1.75 x"
+msgstr "1.75 x"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_200"
 msgid "2.00 x"
 msgstr "2.00 lần"
@@ -634,6 +635,10 @@ msgctxt "ID_PLAY_PLAYBACKRATE_800"
 msgid "8.00 x"
 msgstr "8.00 lần"
 
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS23"
+msgid "23.976 fps"
+msgstr "23.976 fps"
+
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS24"
 msgid "24 fps"
 msgstr "24 hình/giây"
@@ -641,6 +646,10 @@ msgstr "24 hình/giây"
 msgctxt "ID_PLAY_PLAYBACKRATE_FPS25"
 msgid "25 fps"
 msgstr "25 hình/giây"
+
+msgctxt "ID_PLAY_PLAYBACKRATE_FPS59"
+msgid "59.94 fps"
+msgstr "59.94 fps"
 
 msgctxt "ID_PLAY_DECRATE"
 msgid "&Decrease Rate"

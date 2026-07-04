@@ -32,11 +32,11 @@
 #pragma warning(disable: 4244)
 
 #define LOG SUBTITLES_LOG
-#define LOG_NONE    _T("()")
-#define LOG_INPUT   _T("(\"%S\")")
-#define LOG_OUTPUT  _T("()=%S")
-#define LOG_BOTH    _T("(\"%S\")=%S")
-#define LOG_ERROR   _T("() ERROR: %S")
+#define LOG_NONE    _T("")
+#define LOG_INPUT   _T("\"%S\"")
+#define LOG_OUTPUT  _T("%S")
+#define LOG_BOTH    _T("\"%S\"=%S")
+#define LOG_ERROR   _T("ERROR: %S")
 
 #define GUESSED_NAME_POSTFIX " (*)"
 #define CheckAbortAndReturn() { if (IsAborting()) return SR_ABORTED; }
@@ -56,7 +56,7 @@ void SubtitlesProviders::RegisterProviders()
     //Register<OpenSubtitles>(this);
     Register<OpenSubtitles2>(this);
     Register<podnapisi>(this);
-    Register<Napisy24>(this);
+    //Register<Napisy24>(this);
 }
 
 /******************************************************************************
@@ -256,211 +256,12 @@ SRESULT OpenSubtitles::Download(SubtitlesInfo& pSubtitlesInfo)
     return SR_SUCCEEDED;
 }
 
-SRESULT OpenSubtitles::Upload(const SubtitlesInfo& pSubtitlesInfo)
-{
-    XmlRpcValue args, result;
-    args[0] = token;
-
-    std::string uFileName = pSubtitlesInfo.fileName;
-    //uFileName = "test upload file name";
-
-    //TODO: Ask how to obtain commented values !!!
-    args[1]["cd1"]["subhash"] = StringToHash(pSubtitlesInfo.fileContents, CALG_MD5);
-    args[1]["cd1"]["subfilename"] = uFileName + ".srt";
-    args[1]["cd1"]["moviehash"] = pSubtitlesInfo.fileHash;
-    args[1]["cd1"]["moviebytesize"] = std::to_string(pSubtitlesInfo.fileSize);
-    //args[1]["cd1"]["movietimems"];
-    //args[1]["cd1"]["movieframes"];
-    //args[1]["cd1"]["moviefps"];
-
-    args[1]["cd1"]["moviefilename"] = uFileName + "." + pSubtitlesInfo.fileExtension;
-
-    CheckAbortAndReturn();
-    if (!xmlrpc->execute("TryUploadSubtitles", args, result)) {
-        LOG(_T("TryUploadSubtitles failed"));
-        return SR_FAILED;
-    }
-    CheckAbortAndReturn();
-
-    if ((int)result["alreadyindb"] == 1) {
-        LOG(_T("File already in database"));
-        return SR_EXISTS;
-    } else if ((int)result["alreadyindb"] == 0) {
-        LOG(_T("Trying to determine IMDB ID"));
-        // We need imdbid to proceed
-        if (result["data"].getType() == XmlRpcValue::Type::TypeArray) {
-            args[1]["baseinfo"]["idmovieimdb"] = result["data"][0]["IDMovieImdb"];
-        } else if (!pSubtitlesInfo.imdbid.empty()) {
-            args[1]["baseinfo"]["idmovieimdb"] = pSubtitlesInfo.imdbid;
-        } else {
-            std::string title(StringReplace(pSubtitlesInfo.title, "and", "&"));
-            if (!args[1]["baseinfo"]["idmovieimdb"].valid()) {
-                XmlRpcValue _args, _result;
-                _args[0] = token;
-                _args[1][0] = pSubtitlesInfo.fileHash;
-                if (!xmlrpc->execute("CheckMovieHash", _args, _result)) {
-                    LOG(_T("CheckMovieHash fail"));
-                    return SR_FAILED;
-                }
-
-                if (_result["data"].getType() == XmlRpcValue::Type::TypeStruct
-                    && _result["data"].hasMember(pSubtitlesInfo.fileHash)
-                    && _result["data"][pSubtitlesInfo.fileHash].getType() == XmlRpcValue::Type::TypeStruct
-                    && _result["data"][pSubtitlesInfo.fileHash].hasMember("MovieName")
-                    && _result["data"][pSubtitlesInfo.fileHash].hasMember("MovieImdbID")
-                    ) {
-                    //regexResults results;
-                    //stringMatch("\"(.+)\" (.+)", (const char*)data["MovieName"], results);
-                    //if (!results.empty()) {
-                    //    pSubtitlesInfo.title = results[0][0];
-                    //    pSubtitlesInfo.title2 = results[0][1];
-                    //} else {
-                    //    pSubtitlesInfo.title = (const char*)data["MovieName"];
-                    //}
-                    regexResults results;
-                    stringMatch("\"(.+)\" .+|(.+)", StringReplace((const char*)_result["data"][pSubtitlesInfo.fileHash]["MovieName"], "and", "&"), results);
-                    if (results.size() > 0) {
-                        std::string _title(results[0][0] + results[0][1]);
-                        if (_stricmp(title.c_str(), _title.c_str()) == 0 /*&& (pSubtitlesInfo.year == -1 || (pSubtitlesInfo.year != -1 && pSubtitlesInfo.year == atoi(_result["data"][pSubtitlesInfo.fileHash]["MovieYear"])))*/) {
-                            args[1]["baseinfo"]["idmovieimdb"] = _result["data"][pSubtitlesInfo.fileHash]["MovieImdbID"]; //imdbid
-                        }
-                    }
-                }
-            }
-
-            if (!args[1]["baseinfo"]["idmovieimdb"].valid()) {
-                XmlRpcValue _args, _result;
-                _args[0] = token;
-                _args[1][0] = pSubtitlesInfo.fileHash;
-                if (!xmlrpc->execute("CheckMovieHash2", _args, _result)) {
-                    return SR_FAILED;
-                }
-
-                if (_result["data"].getType() == XmlRpcValue::Type::TypeArray
-                    && _result["data"].hasMember(pSubtitlesInfo.fileHash)
-                    && _result["data"][pSubtitlesInfo.fileHash].size() > 0
-                    ) {
-                    int nCount = _result["data"][pSubtitlesInfo.fileHash].size();
-                    for (int i = 0; i < nCount; ++i) {
-                        regexResults results;
-                        if (_result["data"][pSubtitlesInfo.fileHash][i].hasMember("MovieName")
-                            && _result["data"][pSubtitlesInfo.fileHash][i].hasMember("MovieImdbID")
-                            ) {
-                            stringMatch("\"(.+)\" .+|(.+)", StringReplace((const char*)_result["data"][pSubtitlesInfo.fileHash][i]["MovieName"], "and", "&"), results);
-                            if (results.size() > 0) {
-                                std::string _title(results[0][0] + results[0][1]);
-
-                                if (_stricmp(title.c_str(), _title.c_str()) == 0 /*&& (pSubtitlesInfo.year == -1 || (pSubtitlesInfo.year != -1 && pSubtitlesInfo.year == atoi(_result["data"][pSubtitlesInfo.fileHash][i]["MovieYear"])))*/) {
-                                    args[1]["baseinfo"]["idmovieimdb"] = _result["data"][pSubtitlesInfo.fileHash][i]["MovieImdbID"]; //imdbid
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!args[1]["baseinfo"]["idmovieimdb"].valid()) {
-                XmlRpcValue _args, _result;
-                _args[0] = token;
-                _args[1] = title;
-                if (!xmlrpc->execute("SearchMoviesOnIMDB", _args, _result)) {
-                    return SR_FAILED;
-                }
-                if (_result["data"].getType() == XmlRpcValue::Type::TypeArray) {
-                    int nCount = _result["data"].size();
-                    for (int i = 0; i < nCount; ++i) {
-                        regexResults results;
-                        if (_result["data"][i].hasMember("title")) {
-                            stringMatch("(.+) [(](\\d{4})[)]", StringReplace((const char*)_result["data"][i]["title"], "and", "&"), results);
-                            if (results.size() == 1) {
-                                std::string _title(results[0][0]);
-
-                                if (_stricmp(title.c_str(), _title.c_str()) == 0 /*&& (pSubtitlesInfo.year == -1 || (pSubtitlesInfo.year != -1 && pSubtitlesInfo.year == atoi(results[0][1].c_str())))*/) {
-                                    args[1]["baseinfo"]["idmovieimdb"] = _result["data"][i]["id"]; //imdbid
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (!args[1]["baseinfo"]["idmovieimdb"].valid()) {
-                XmlRpcValue _args, _result;
-                _args[0] = token;
-                _args[1]["moviename"] = title;
-                _args[1]["movieyear"] = pSubtitlesInfo.year;
-                if (!xmlrpc->execute("InsertMovie", _args, _result)) {
-                    return SR_FAILED;
-                }
-                if (_result.getType() == XmlRpcValue::Type::TypeStruct && _result.hasMember("id")) {
-                    args[1]["baseinfo"]["idmovieimdb"] = _result["id"]; //imdbid
-                }
-            }
-        }
-        if (args[1]["baseinfo"]["idmovieimdb"].valid()) {
-            XmlRpcValue _args, _result;
-            _args[0] = token;
-            _args[1][0]["moviehash"] = pSubtitlesInfo.fileHash;
-            _args[1][0]["moviebytesize"] = (int)pSubtitlesInfo.fileSize;
-            _args[1][0]["imdbid"] = args[1]["baseinfo"]["idmovieimdb"];
-            //_args[1][0]["movietimems"];
-            //_args[1][0]["moviefps"];
-            _args[1][0]["moviefilename"] = uFileName + "." + pSubtitlesInfo.fileExtension;
-            if (!xmlrpc->execute("InsertMovieHash", _args, _result)) {
-                LOG(_T("InsertMovieHash fail"));
-                return SR_FAILED;
-            }
-            // REsult value is irrelevant
-            _result["data"]["accepted_moviehashes"];
-
-
-            //args[1]["baseinfo"]["moviereleasename"];
-            //args[1]["baseinfo"]["movieaka"];
-            //args[1]["baseinfo"]["sublanguageid"];
-            //args[1]["baseinfo"]["subauthorcomment"];
-            if (pSubtitlesInfo.hearingImpaired != -1) {
-                args[1]["baseinfo"]["hearingimpaired"] = pSubtitlesInfo.hearingImpaired;
-            }
-            //args[1]["baseinfo"]["highdefinition"];
-            //args[1]["baseinfo"]["automatictranslation"];
-
-            args[1]["cd1"]["subcontent"] = Base64::encode(StringGzipCompress(pSubtitlesInfo.fileContents));
-
-            if (!xmlrpc->execute("UploadSubtitles", args, result)) {
-                LOG(_T("Upload failed"));
-                return SR_FAILED;
-            }
-
-            if (_result.getType() == XmlRpcValue::Type::TypeStruct) {
-                if (_result.hasMember("data")) {
-                    LOG(LOG_OUTPUT, (LPCSTR)result["data"]);
-                }
-                if (_result.hasMember("status")) {
-                    if (result["status"] == std::string("200 OK")) {
-                        LOG(_T("Upload succeeded"));
-                        return SR_SUCCEEDED;
-                    } else {
-                        CString t("Upload failed - ");
-                        CA2W status(result["status"]);
-                        t += status;
-                        LOG(t);
-                    }
-                }
-            }
-        }
-    }
-    LOG(_T("Upload failed"));
-    return SR_FAILED;
-}
-
 const std::set<std::string>& OpenSubtitles::Languages() const
 {
     static std::once_flag initialized;
     static std::set<std::string> result;
 #if 1
-    result = {"af", "an", "ar", "at", "az", "be", "bg", "bn", "br", "bs", "ca", "cs", "da", "de", "el", "en", "eo", "es", "et", "eu", "ex", "fa", "fi", "fr", "ga", "gd", "gl", "he", "hi", "hr", "hu", "hy", "id", "ig", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "ku", "lb", "lt", "lv", "ma", "me", "mk", "ml", "mn", "ms", "my", "nl", "no", "oc", "pb", "pl", "pm", "pt", "ro", "ru", "sd", "se", "si", "sk", "sl", "so", "sq", "sr", "sv", "sw", "sy", "ta", "te", "th", "tl", "tr", "tt", "uk", "ur", "vi", "ze", "zh", "zt"};
+    result = {"ab", "af", "am", "an", "ar", "as", "at", "az", "be", "bg", "bn", "br", "bs", "ca", "cy", "cs", "da", "de", "ea", "el", "en", "eo", "es", "et", "eu", "ex", "fa", "fi", "fr", "ga", "gd", "gl", "he", "hi", "hr", "hu", "hy", "ia", "id", "ig", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "ku", "lb", "lt", "lv", "ma", "me", "mk", "ml", "mn", "mr", "ms", "my", "ne", "nl", "no", "nv", "oc", "or", "pb", "pl", "pm", "pr", "ps", "pt", "ro", "ru", "sd", "se", "si", "sk", "sl", "so", "sp", "sq", "sr", "sv", "sw", "sx", "sy", "ta", "te", "th", "tl", "tr", "tp", "tt", "uk", "ur", "uz", "vi", "ze", "zh", "zt"};
 #else
 
     try {
@@ -486,8 +287,13 @@ const std::set<std::string>& OpenSubtitles::Languages() const
                 std::string ISO6391 = data[i]["ISO639"];
                 ASSERT(!ISO6391.empty());
                 ASSERT(!subLanguageID.empty());
-                ASSERT(ISOLang::ISO6391To6392(ISO6391.c_str()) == subLanguageID.c_str());
-                ASSERT(ISOLang::ISO6392To6391(subLanguageID.c_str()) == ISO6391.c_str());
+                TRACE("opensubtitles lang %s %s\n", subLanguageID.c_str(), ISO6391.c_str());
+                if (ISOLang::ISO6391To6392(ISO6391.c_str()) != subLanguageID.c_str()) {
+                    TRACE("opensubtitles lang %s %s\n", subLanguageID.c_str(), ISO6391.c_str());
+                }
+                if (ISOLang::ISO6392To6391(subLanguageID.c_str()) != ISO6391.c_str()) {
+                    TRACE("opensubtitles lang %s %s\n", subLanguageID.c_str(), ISO6391.c_str());
+                }
                 //std::string languageName = data[i]["LanguageName"];
                 //ASSERT(ISO639XToLanguage(ISO6391.c_str()) == languageName.c_str());
                 //ASSERT(ISO639XToLanguage(subLanguageID.c_str()) == languageName.c_str());
@@ -542,6 +348,11 @@ bool OpenSubtitles2::NeedLogin()
     return false;
 }
 
+bool OpenSubtitles2::UseForAutoDownload()
+{
+    return !UserName().empty();
+}
+
 SRESULT OpenSubtitles2::Login(const std::string& sUserName, const std::string& sPassword)
 {
     SRESULT result = SR_FAILED;
@@ -552,39 +363,62 @@ SRESULT OpenSubtitles2::Login(const std::string& sUserName, const std::string& s
 
     CString userAgent(UserAgent().c_str());
     CInternetSession session(userAgent);
-    CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
-    CString url(_T("/api/v1/login"));
-    CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_POST, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
+    session.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+    try {
+        CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
+        CString url(_T("/api/v1/login"));
+        CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_POST, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
 
-    //Headers will be converted to UTF-8 but the body will be sent as-is
-    //That's why everything uses CString except for the body
-    CString headers(_T("Content-Type: application/json\r\n"));
-    headers.AppendFormat(_T("Api-Key: %s\r\n"), APIKEY);
-    headers.Append(_T("Accept: application/json\r\n"));
+        //Headers will be converted to UTF-8 but the body will be sent as-is
+        //That's why everything uses CString except for the body
+        CString headers(_T("Content-Type: application/json\r\n"));
+        headers.AppendFormat(_T("Api-Key: %s\r\n"), APIKEY);
+        headers.Append(_T("Accept: application/json\r\n"));
 
-    std::string body(R"({ "username": ")");
-    body = body + sUserName + R"(", "password": ")" + sPassword + R"(" })";
+        std::string body(R"({ "username": ")");
+        body = body + sUserName + R"(", "password": ")" + sPassword + R"(" })";
 
 
-    Response response;
-    if (CallAPI(httpFile, headers, body, response))
-    {
-        rapidjson::Document doc;
-        doc.Parse(response.text.c_str());
-        if (doc.IsObject() && doc.HasMember("token") && doc["token"].IsString()) {
-            token = doc["token"].GetString();
-            result = SR_SUCCEEDED;
+        Response response;
+        if (CallAPI(httpFile, headers, body, response))
+        {
+            rapidjson::Document doc;
+            doc.Parse(response.text.c_str());
+            if (doc.IsObject() && doc.HasMember("token") && doc["token"].IsString()) {
+                token = doc["token"].GetString();
+                result = SR_SUCCEEDED;
+            }
+        } else if (response.code == 401) {
+            CString msg;
+            msg.FormatMessage(IDS_OPENSUBTITLES_LOGIN_ERROR, static_cast<LPCWSTR>(UTF8To16(sUserName.c_str())));
+            AfxMessageBox(msg, MB_ICONERROR | MB_OK);
+        } else if (response.code >= 500 && response.code < 600) {
+            CString msg;
+            msg.Format(L"Failed to login to opensubtitles.com\n\nHTTP response code %d\n\nThis is a server error. Try again later.", response.code);
+            AfxMessageBox(msg, MB_ICONERROR | MB_OK);
+        } else {
+            CString msg = L"Failed to login to opensubtitles.com";
+            rapidjson::Document doc;
+            doc.Parse(response.text.c_str());
+            if (doc.IsObject() && doc.HasMember("message") && doc["message"].IsString()) {
+                CString errmsg = doc["message"].GetString();
+                msg.Append(L"\n\n");
+                msg.Append(errmsg);
+            } else {
+                msg.AppendFormat(L"\n\nHTTP response code %d", response.code);
+            }
+            AfxMessageBox(msg, MB_ICONERROR | MB_OK);
         }
-    } else if (response.code == 401) {
-        CString msg;
-        msg.FormatMessage(IDS_SUB_CREDENTIALS_ERROR, static_cast<LPCWSTR>(UTF8To16(Name().c_str())), static_cast<LPCWSTR>(UTF8To16(sUserName.c_str())));
-        AfxMessageBox(msg, MB_ICONERROR | MB_OK);
+
+        httpFile->Close();
+        delete httpFile;
+        con->Close();
+        delete con;
+    } catch (CInternetException* pEx) {
+        LOG(L"Exception %lu\n", pEx->m_dwError);
+        pEx->Delete();
     }
 
-    httpFile->Close();
-    delete httpFile;
-    con->Close();
-    delete con;
     return result;
 }
 
@@ -594,64 +428,86 @@ SRESULT OpenSubtitles2::Search(const SubtitlesInfo& pFileInfo)
 
     CString userAgent(UserAgent().c_str());
     CInternetSession session(userAgent);
-    CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
+    session.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+    try {
+        CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
 
-    CString url(_T("/api/v1/subtitles?"));
-    const auto languages = LanguagesISO6391();
-    if (!languages.empty()) {
-        url.AppendFormat(_T("languages=%s&"), JoinContainer(languages, _T(",")).c_str());
-    }
-    if (!pFileInfo.fileHash.empty()) {
-        url.AppendFormat(_T("moviehash=%s&"), (LPCTSTR) CString(pFileInfo.fileHash.c_str()));
-    }
+        CString url(_T("/api/v1/subtitles?"));
 
-    CString query;
-    if (pFileInfo.manualSearchString.IsEmpty())
-        query = pFileInfo.fileName.c_str();
-    else
-        query = pFileInfo.manualSearchString;
-
-    url.AppendFormat(_T("query=%s"), (LPCTSTR)query);
-
-    CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_GET, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
-
-    CString headers(_T("Api-Key: "));
-    headers.Append(APIKEY);
-    headers.Append(_T("\r\n"));
-    Response response;
-    if (CallAPI(httpFile, headers, response)) {
-        rapidjson::Document doc;
-        doc.Parse(response.text.c_str());
-        if (doc.IsObject() && doc.HasMember("data") && doc["data"].IsArray()) {
-            result = SR_SUCCEEDED;
-            const auto& data = doc["data"];
-            for (const auto& item : data.GetArray()) {
-
-                SubtitlesInfo pSubtitlesInfo;
-
-                if (!GetOptionalValue(item, "/attributes/files/0/file_id", pSubtitlesInfo.id)) {
-                    continue;
+        std::list<std::string> languages = LanguagesISO6391();
+        if (!languages.empty()) {
+            languages.sort();
+            languages.unique();
+            // use alternative language codes used by the provider in case they differ from our ISO codes
+            for (auto it = languages.begin(); it != languages.end(); ++it) {
+                if ((*it).compare("pb") == 0) { // Portuguese Brazil
+                    *it = "pt-br";
+                } else if ((*it).compare("pt") == 0) { // Portuguese
+                    *it = "pt-pt";
+                } else if ((*it).compare("zh") == 0) { // Chinese
+                    *it = "zh-cn,zh-tw";
                 }
-                GetOptionalValue(item, "/attributes/files/0/file_name", pSubtitlesInfo.fileName);
-                GetOptionalValue(item, "/attributes/files/0/cd_number", pSubtitlesInfo.discNumber);
-                pSubtitlesInfo.fileExtension = "srt";
-                GetOptionalValue(item, "/attributes/language", pSubtitlesInfo.languageCode);
-                GetOptionalValue(item, "/attributes/download_count", pSubtitlesInfo.downloadCount);
-                GetOptionalValue(item, "/attributes/feature_details/movie_name", pSubtitlesInfo.title);
-                GetOptionalValue(item, "/attributes/feature_details/year", pSubtitlesInfo.year);
-                GetOptionalValue(item, "/attributes/feature_details/season_number", pSubtitlesInfo.seasonNumber);
-                GetOptionalValue(item, "/attributes/feature_details/episode_number", pSubtitlesInfo.episodeNumber);
-                GetOptionalValue(item, "/attributes/hearing_impaired", pSubtitlesInfo.hearingImpaired);
-                GetOptionalValue(item, "/attributes/feature_details/imdb_id", pSubtitlesInfo.imdbid);
-                GetOptionalValue(item, "/attributes/fps", pSubtitlesInfo.frameRate);
-                Set(pSubtitlesInfo);
             }
+            url.AppendFormat(_T("languages=%s&"), JoinContainer(languages, _T(",")).c_str());
         }
+        if (!pFileInfo.fileHash.empty()) {
+            url.AppendFormat(_T("moviehash=%s&"), (LPCTSTR) CString(pFileInfo.fileHash.c_str()));
+        }
+
+        CString query;
+        if (pFileInfo.manualSearchString.IsEmpty())
+            query = pFileInfo.fileName.c_str();
+        else
+            query = pFileInfo.manualSearchString;
+
+        url.AppendFormat(_T("query=%s"), (LPCTSTR)query);
+
+        CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_GET, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
+
+        int count = 0;
+        CString headers(_T("Api-Key: "));
+        headers.Append(APIKEY);
+        headers.Append(_T("\r\n"));
+        Response response;
+        if (CallAPI(httpFile, headers, response)) {
+            rapidjson::Document doc;
+            doc.Parse(response.text.c_str());
+            if (doc.IsObject() && doc.HasMember("data") && doc["data"].IsArray()) {
+                result = SR_SUCCEEDED;
+                const auto& data = doc["data"];
+                for (const auto& item : data.GetArray()) {
+
+                    SubtitlesInfo pSubtitlesInfo;
+
+                    if (!GetOptionalValue(item, "/attributes/files/0/file_id", pSubtitlesInfo.id)) {
+                        continue;
+                    }
+                    GetOptionalValue(item, "/attributes/files/0/file_name", pSubtitlesInfo.fileName);
+                    GetOptionalValue(item, "/attributes/files/0/cd_number", pSubtitlesInfo.discNumber);
+                    pSubtitlesInfo.fileExtension = "srt";
+                    GetOptionalValue(item, "/attributes/language", pSubtitlesInfo.languageCode);
+                    GetOptionalValue(item, "/attributes/download_count", pSubtitlesInfo.downloadCount);
+                    GetOptionalValue(item, "/attributes/feature_details/movie_name", pSubtitlesInfo.title);
+                    GetOptionalValue(item, "/attributes/feature_details/year", pSubtitlesInfo.year);
+                    GetOptionalValue(item, "/attributes/feature_details/season_number", pSubtitlesInfo.seasonNumber);
+                    GetOptionalValue(item, "/attributes/feature_details/episode_number", pSubtitlesInfo.episodeNumber);
+                    GetOptionalValue(item, "/attributes/hearing_impaired", pSubtitlesInfo.hearingImpaired);
+                    GetOptionalValue(item, "/attributes/feature_details/imdb_id", pSubtitlesInfo.imdbid);
+                    GetOptionalValue(item, "/attributes/fps", pSubtitlesInfo.frameRate);
+                    Set(pSubtitlesInfo);
+                    count++;
+                }
+            }
+            LOG(L"%d subs found\n", count);
+        }
+        httpFile->Close();
+        delete httpFile;
+        con->Close();
+        delete con;
+    } catch (CInternetException* pEx) {
+        LOG(L"Exception %lu\n", pEx->m_dwError);
+        pEx->Delete();
     }
-    httpFile->Close();
-    delete httpFile;
-    con->Close();
-    delete con;
     return result;
 }
 
@@ -661,39 +517,46 @@ SRESULT OpenSubtitles2::Download(SubtitlesInfo& pSubtitlesInfo)
 
     CString userAgent(UserAgent().c_str());
     CInternetSession session(userAgent);
-    CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
-    CString url(_T("/api/v1/download"));
-    CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_POST, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
+    session.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 10000);
+    try {
+        CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
+        CString url(_T("/api/v1/download"));
+        CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_POST, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
 
-    CString headers(_T("Accept: application/json\r\n")); 
-    headers.AppendFormat(_T("Api-Key: %s\r\n"), APIKEY);
-	headers.Append(_T("Content-Type: application/json\r\n"));
-    if (!token.IsEmpty()) {
-        headers.AppendFormat(_T("Authorization: Bearer %s\r\n"), (LPCTSTR)token);
-    }
-
-    std::string body(R"({ "file_id": )");
-    body += pSubtitlesInfo.id;
-    body += " }";
-
-    Response response;
-    if (CallAPI(httpFile, headers, body, response)) {
-        rapidjson::Document doc;
-        doc.Parse(response.text.c_str());
-        if (!doc.HasParseError()) {
-            if (doc.HasMember("file_name") && doc["file_name"].IsString())
-            {
-                std::string downloadLink = doc["link"].GetString();
-                LOG(LOG_INPUT, downloadLink.c_str());
-                result = DownloadInternal(downloadLink, "", pSubtitlesInfo.fileContents);
-            }
+        CString headers(_T("Accept: application/json\r\n")); 
+        headers.AppendFormat(_T("Api-Key: %s\r\n"), APIKEY);
+	    headers.Append(_T("Content-Type: application/json\r\n"));
+        if (!token.IsEmpty()) {
+            headers.AppendFormat(_T("Authorization: Bearer %s\r\n"), (LPCTSTR)token);
         }
 
+        std::string body(R"({ "file_id": )");
+        body += pSubtitlesInfo.id;
+        body += " }";
+
+        Response response;
+        if (CallAPI(httpFile, headers, body, response)) {
+            rapidjson::Document doc;
+            doc.Parse(response.text.c_str());
+            if (!doc.HasParseError()) {
+                if (doc.HasMember("file_name") && doc["file_name"].IsString())
+                {
+                    std::string downloadLink = doc["link"].GetString();
+                    LOG(LOG_INPUT, downloadLink.c_str());
+                    result = DownloadInternal(downloadLink, "", pSubtitlesInfo.fileContents);
+                }
+            }
+        } else {
+            m_dwLastStatusCode = response.code;
+        }
+        httpFile->Close();
+        delete httpFile;
+        con->Close();
+        delete con;
+    } catch (CInternetException* pEx) {
+        LOG(L"Exception %lu\n", pEx->m_dwError);
+        pEx->Delete();
     }
-    httpFile->Close();
-    delete httpFile;
-    con->Close();
-    delete con;
     return result;
 }
 
@@ -704,21 +567,27 @@ SRESULT OpenSubtitles2::LogOut()
     if (!token.IsEmpty()) {
         CString userAgent(UserAgent().c_str());
         CInternetSession session(userAgent);
-        CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
-        CString url(_T("/api/v1/logout"));
-        CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_DELETE, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
+        session.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+        try {
+            CHttpConnection* con = session.GetHttpConnection(_T("api.opensubtitles.com"), (DWORD)INTERNET_FLAG_SECURE);
+            CString url(_T("/api/v1/logout"));
+            CHttpFile* httpFile = con->OpenRequest(CHttpConnection::HTTP_VERB_DELETE, url, NULL, 1, NULL, NULL, INTERNET_FLAG_SECURE);
 
-        CString headers(_T("Accept: application/json\r\n"));
-        headers.AppendFormat(_T("Api-Key: %s\r\n"), (LPCTSTR)APIKEY);
-        headers.AppendFormat(_T("Authorization: Bearer %s\r\n"), (LPCTSTR)token);
-        Response response;
-        if (CallAPI(httpFile, headers, response)) {
-            result = SR_SUCCEEDED;
+            CString headers(_T("Accept: application/json\r\n"));
+            headers.AppendFormat(_T("Api-Key: %s\r\n"), (LPCTSTR)APIKEY);
+            headers.AppendFormat(_T("Authorization: Bearer %s\r\n"), (LPCTSTR)token);
+            Response response;
+            if (CallAPI(httpFile, headers, response)) {
+                result = SR_SUCCEEDED;
+            }
+            httpFile->Close();
+            delete httpFile;
+            con->Close();
+            delete con;
+        } catch (CInternetException* pEx) {
+            LOG(L"Exception %lu\n", pEx->m_dwError);
+            pEx->Delete();
         }
-        httpFile->Close();
-        delete httpFile;
-        con->Close();
-        delete con;
     }
 
     token.Empty();
@@ -815,7 +684,7 @@ bool OpenSubtitles2::CallAPIResponse(CHttpFile* httpFile, Response& response)
 const std::set<std::string>& OpenSubtitles2::Languages() const
 {
     static std::set<std::string> result;
-    result = { "af", "an", "ar", "at", "az", "be", "bg", "bn", "br", "bs", "ca", "cs", "da", "de", "el", "en", "eo", "es", "et", "eu", "ex", "fa", "fi", "fr", "ga", "gd", "gl", "he", "hi", "hr", "hu", "hy", "id", "ig", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "ku", "lb", "lt", "lv", "ma", "me", "mk", "ml", "mn", "ms", "my", "nl", "no", "oc", "pb", "pl", "pm", "pt", "ro", "ru", "sd", "se", "si", "sk", "sl", "so", "sq", "sr", "sv", "sw", "sy", "ta", "te", "th", "tl", "tr", "tt", "uk", "ur", "vi", "ze", "zh", "zt" };
+    result = { "ab", "af", "am", "an", "ar", "as", "at", "az", "be", "bg", "bn", "br", "bs", "ca", "cy", "cs", "da", "de", "ea", "el", "en", "eo", "es", "et", "eu", "ex", "fa", "fi", "fr", "ga", "gd", "gl", "he", "hi", "hr", "hu", "hy", "ia", "id", "ig", "is", "it", "ja", "ka", "kk", "km", "kn", "ko", "ku", "lb", "lt", "lv", "ma", "me", "mk", "ml", "mn", "mr", "ms", "my", "ne", "nl", "no", "nv", "oc", "or", "pb", "pl", "pm", "pr", "ps", "pt", "ro", "ru", "sd", "se", "si", "sk", "sl", "so", "sp", "sq", "sr", "sv", "sw", "sx", "sy", "ta", "te", "th", "tl", "tr", "tp", "tt", "uk", "ur", "uz", "vi", "ze", "zh", "zt" };
     return result;
 }
 
@@ -903,15 +772,17 @@ SRESULT podnapisi::Search(const SubtitlesInfo& pFileInfo)
                 url += "&sK=" + UrlEncode(search.c_str());
             }
         }
-        const auto languages = LanguagesISO6391();
+        std::list<std::string> languages = LanguagesISO6391();
         if (!languages.empty()) {
-            url += "&sL=" + JoinContainer(languages, ",");
-            // add alternative language codes used by the provider in case they differ from standard ISO code
+            languages.sort();
+            languages.unique();
+            // use alternative language codes used by the provider in case they differ from our ISO codes
             for (auto it = languages.begin(); it != languages.end(); ++it) {
                 if ((*it).compare("pb") == 0) { // Portuguese Brazil
-                    url += ",pt-br";
+                    *it = "pt-br";
                 }
             }
+            url += "&sL=" + JoinContainer(languages, ",");
         }
         url += "&page=" + std::to_string(page);
         LOG(LOG_INPUT, url.c_str());
@@ -1062,6 +933,7 @@ const std::set<std::string>& podnapisi::Languages() const
 ** Napisy24
 ******************************************************************************/
 
+#if 0
 SRESULT Napisy24::Search(const SubtitlesInfo& pFileInfo)
 {
     if (!pFileInfo.manualSearchString.IsEmpty()) {
@@ -1169,3 +1041,4 @@ const std::set<std::string>& Napisy24::Languages() const
     static std::set<std::string> result = {"pl"};
     return result;
 }
+#endif

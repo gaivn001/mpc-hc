@@ -103,6 +103,11 @@ bool IsStreamEnd(IBaseFilter* pBF)
 
 bool IsVideoRenderer(IBaseFilter* pBF)
 {
+    CLSID clsid = GetCLSID(pBF);
+    if (clsid == CLSID_VideoRenderer || clsid == CLSID_VideoRendererDefault || clsid == CLSID_VideoMixingRenderer9 || clsid == CLSID_EnhancedVideoRenderer || clsid == CLSID_madVR || clsid == CLSID_DXR || clsid == CLSID_MPCVR) {
+        return true;
+    }
+
     int nIn, nOut, nInC, nOutC;
     CountPins(pBF, nIn, nOut, nInC, nOutC);
 
@@ -121,11 +126,7 @@ bool IsVideoRenderer(IBaseFilter* pBF)
         EndEnumPins;
     }
 
-    CLSID clsid;
-    memcpy(&clsid, &GUID_NULL, sizeof(clsid));
-    pBF->GetClassID(&clsid);
-
-    return (clsid == CLSID_VideoRenderer || clsid == CLSID_VideoRendererDefault || clsid == CLSID_VideoMixingRenderer9 || clsid == CLSID_EnhancedVideoRenderer || clsid == CLSID_madVR || clsid == CLSID_DXR || clsid == CLSID_MPCVR);
+    return false;
 }
 
 bool IsAudioWaveRenderer(IBaseFilter* pBF)
@@ -1000,7 +1001,7 @@ void memsetw(void* dst, unsigned short c, size_t nbytes)
 
 bool ExtractBIH(const AM_MEDIA_TYPE* pmt, BITMAPINFOHEADER* bih)
 {
-    if (pmt && bih) {
+    if (pmt && bih && pmt->pbFormat) {
         ZeroMemory(bih, sizeof(*bih));
 
         if (pmt->formattype == FORMAT_VideoInfo) {
@@ -1252,7 +1253,7 @@ struct ExternalObject {
 static CAtlList<ExternalObject> s_extObjs;
 static CCritSec s_csExtObjs;
 
-HRESULT LoadExternalObject(LPCTSTR path, REFCLSID clsid, REFIID iid, void** ppv)
+HRESULT LoadExternalObject(LPCTSTR path, REFCLSID clsid, REFIID iid, void** ppv, IUnknown* aggregate)
 {
     CheckPointer(ppv, E_POINTER);
 
@@ -1283,10 +1284,10 @@ HRESULT LoadExternalObject(LPCTSTR path, REFCLSID clsid, REFIID iid, void** ppv)
         typedef HRESULT(__stdcall * PDllGetClassObject)(REFCLSID rclsid, REFIID riid, LPVOID * ppv);
         PDllGetClassObject p = (PDllGetClassObject)GetProcAddress(hInst, "DllGetClassObject");
 
-        if (p && FAILED(hr = p(clsid, iid, ppv))) {
+        if (p && (aggregate || FAILED(hr = p(clsid, iid, ppv)))) {
             CComPtr<IClassFactory> pCF;
             if (SUCCEEDED(hr = p(clsid, IID_PPV_ARGS(&pCF)))) {
-                hr = pCF->CreateInstance(nullptr, iid, ppv);
+                hr = pCF->CreateInstance(aggregate, iid, ppv);
             }
         }
     }
@@ -1363,14 +1364,24 @@ bool UnloadUnusedExternalObjects()
 
 void ExtendMaxPathLengthIfNeeded(CString& path, bool no_url /*= false */)
 {
+    if (!no_url && path.Find(_T("://")) >= 0) { // URL
+        return;
+    }
+
+    // Get long path if shortened
+    if (path.Find(L'~') > 0) {
+        wchar_t destbuf[4096];
+        DWORD len = GetLongPathName(path, destbuf, 4096);
+        if (len > 0 && len < 4096) {
+            path = destbuf;
+        }
+    }
     if (path.GetLength() >= MAX_PATH) {
-        if (no_url || path.Find(_T("://")) < 0) { // not URL
-            if (path.Left(4) != _T("\\\\?\\")) { // not already have long path prefix
-                if (path.Left(2) == _T("\\\\")) { // UNC
-                    path = _T("\\\\?\\UNC") + path.Mid(1);
-                } else { // normal
-                    path = _T("\\\\?\\") + path;
-                }
+        if (path.Left(4) != _T("\\\\?\\")) { // not already have long path prefix
+            if (path.Left(2) == _T("\\\\")) { // UNC
+                path = _T("\\\\?\\UNC") + path.Mid(1);
+            } else { // normal
+                path = _T("\\\\?\\") + path;
             }
         }
     }
@@ -1819,6 +1830,32 @@ CString ReftimeToString2(const REFERENCE_TIME& rtVal)
     return strTemp;
 }
 
+// minute, second (round)
+CString ReftimeToString3(const REFERENCE_TIME& rtVal)
+{
+    CString strTemp;
+    LONGLONG seconds = (rtVal + 5000000) / 10000000;
+    int lMinute = (int)(seconds / 60 % 60);
+    int lSecond = (int)(seconds % 60);
+
+    ASSERT((int)(seconds / 3600) == 0);
+
+    strTemp.Format(_T("%02d:%02d"), lMinute, lSecond);
+    return strTemp;
+}
+
+//for compatibility with mpc-be ReftimeToString2, which has option to exclude hours
+CStringW ReftimeToString4(REFERENCE_TIME rt, bool showZeroHours /* = true*/)
+{
+    if (rt == INT64_MIN) {
+        return L"INVALID TIME";
+    }
+
+    DVD_HMSF_TIMECODE tc = RT2HMSF(rt);
+
+    return DVDtimeToString(tc, showZeroHours);
+}
+
 CString DVDtimeToString(const DVD_HMSF_TIMECODE& rtVal, bool bAlwaysShowHours)
 {
     CString strTemp;
@@ -2009,4 +2046,230 @@ bool FindStringInList(const CAtlList<CString>& list, CString& value)
         }
     }
     return found;
+}
+
+CStringW ForceTrailingSlash(CStringW folder) {
+    if (folder.Right(1) != L'\\' && folder.GetLength() > 0) {
+        folder += L'\\';
+    }
+    return folder;
+}
+
+CStringW GetChannelStrFromMediaType(AM_MEDIA_TYPE* pmt) {
+    int discard;
+    return GetChannelStrFromMediaType(pmt, discard);
+}
+
+CStringW ChannelsToStr(int channels) {
+    CStringW ret;
+    switch (channels) {
+        case 1:
+            return L"mono";
+        case 2:
+            return L"2.0";
+        case 6:
+            return L"5.1";
+        case 7:
+            return L"6.1";
+        case 8:
+            return L"7.1";
+        default:
+            ret.Format(L"%uch", channels);
+            return ret;
+    }
+}
+
+CStringW GetChannelStrFromMediaType(AM_MEDIA_TYPE* pmt, int& channels) {
+    if (pmt) {
+        if (pmt->majortype == MEDIATYPE_Audio) {
+            if (pmt->formattype == FORMAT_WaveFormatEx) {
+                channels = ((WAVEFORMATEX*)pmt->pbFormat)->nChannels;
+                return ChannelsToStr(channels);
+            } else if (pmt->formattype == FORMAT_VorbisFormat) {
+                channels = ((VORBISFORMAT*)pmt->pbFormat)->nChannels;
+                return ChannelsToStr(channels);
+            } else if (pmt->formattype == FORMAT_VorbisFormat2) {
+                channels = ((VORBISFORMAT2*)pmt->pbFormat)->Channels;
+                return ChannelsToStr(channels);
+            } else if (pmt->formattype == FORMAT_WaveFormatExFFMPEG) {
+                WAVEFORMATEXFFMPEG* wfeff = (WAVEFORMATEXFFMPEG*)pmt->pbFormat;
+                WAVEFORMATEX wfe = wfeff->wfex;
+                channels = wfe.nChannels;
+                return ChannelsToStr(channels);
+            } else {
+                channels = 2;
+            }
+        } else if (pmt->majortype == MEDIATYPE_Midi) {
+            channels = 2;
+            return L"";
+        }
+    }
+    ASSERT(false);
+    return L"";
+}
+
+CStringW GetShortAudioNameFromMediaType(AM_MEDIA_TYPE* pmt) {
+    if (!pmt) {
+        return L"";
+    }
+    if (pmt->majortype != MEDIATYPE_Audio) {
+        if (pmt->majortype == MEDIATYPE_Midi) {
+            return L"MIDI";
+        } else {
+            return L"";
+        }
+    }
+
+    if (pmt->subtype == MEDIASUBTYPE_AAC || pmt->subtype == MEDIASUBTYPE_LATM_AAC || pmt->subtype == MEDIASUBTYPE_AAC_ADTS || pmt->subtype == MEDIASUBTYPE_MPEG_ADTS_AAC
+        || pmt->subtype == MEDIASUBTYPE_MPEG_HEAAC || pmt->subtype == MEDIASUBTYPE_MP4A || pmt->subtype == MEDIASUBTYPE_mp4a) {
+        return L"AAC";
+    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_AC3 || pmt->subtype == MEDIASUBTYPE_WAVE_DOLBY_AC3 || pmt->subtype == MEDIASUBTYPE_DOLBY_AC3_SPDIF
+        || pmt->subtype == MEDIASUBTYPE_RAW_SPORT || pmt->subtype == MEDIASUBTYPE_SPDIF_TAG_241h || pmt->subtype == MEDIASUBTYPE_DVM) {
+        return L"AC3";
+    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_DDPLUS) {
+        return L"E-AC3";
+    } else if (pmt->subtype == MEDIASUBTYPE_DTS || pmt->subtype == MEDIASUBTYPE_DTS2 || pmt->subtype == MEDIASUBTYPE_WAVE_DTS) {
+        return L"DTS";
+    } else if (pmt->subtype == MEDIASUBTYPE_DTS_HD) {
+        return L"DTS-HD";
+    } else if (pmt->subtype == MEDIASUBTYPE_DVD_LPCM_AUDIO) {
+        return L"LPCM";
+    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_TRUEHD) {
+        return L"TrueHD";
+    } else if (pmt->subtype == MEDIASUBTYPE_MLP) {
+        return L"MLP";
+    } else if (pmt->subtype == MEDIASUBTYPE_PCM || pmt->subtype == MEDIASUBTYPE_IEEE_FLOAT) {
+        return L"PCM";
+    } else if (pmt->subtype == MEDIASUBTYPE_MPEG1AudioPayload || pmt->subtype == MEDIASUBTYPE_MPEG1Packet || pmt->subtype == MEDIASUBTYPE_MPEG1Payload) { //are these all actually possible?
+        return L"MP1";
+    } else if (pmt->subtype == MEDIASUBTYPE_MPEG2_AUDIO) {
+        return L"MP2";
+    } else if (pmt->subtype == MEDIASUBTYPE_MP3) {
+        return L"MP3";
+    } else if (pmt->subtype == MEDIASUBTYPE_FLAC || pmt->subtype == MEDIASUBTYPE_FLAC_FRAMED) {
+        return L"FLAC";
+    } else if (pmt->subtype == MEDIASUBTYPE_Vorbis || pmt->subtype == MEDIASUBTYPE_Vorbis2) {
+        return L"Vorbis";
+    } else if (pmt->subtype == MEDIASUBTYPE_OPUS || pmt->subtype == MEDIASUBTYPE_OPUS_OLD) {
+        return L"Opus";
+    } else if (pmt->subtype == MEDIASUBTYPE_MSAUDIO1) {
+        return L"WMA1";
+    } else if (pmt->subtype == MEDIASUBTYPE_WMAUDIO2) {
+        return L"WMA2";
+    } else if (pmt->subtype == MEDIASUBTYPE_WMAUDIO3) {
+        return L"WMA3";
+    } else if (pmt->subtype == MEDIASUBTYPE_WMAUDIO4) {
+        return L"WMA4";
+    } else if (pmt->subtype == MEDIASUBTYPE_WMAUDIO_LOSSLESS) {
+        return L"WMA-LL";
+    } else if (pmt->subtype == MEDIASUBTYPE_BD_LPCM_AUDIO || pmt->subtype == MEDIASUBTYPE_HDMV_LPCM_AUDIO) {
+        return L"LPCM";
+    } else if (pmt->subtype == MEDIASUBTYPE_IMA_AMV || pmt->subtype == MEDIASUBTYPE_ADPCM_MS || pmt->subtype == MEDIASUBTYPE_IMA_WAV || pmt->subtype == MEDIASUBTYPE_ADPCM_SWF) {
+        return L"ADPCM";
+    } else if (pmt->subtype == MEDIASUBTYPE_TRUESPEECH) {
+        return L"TrueSpeech";
+    } else if (pmt->subtype == MEDIASUBTYPE_PCM_NONE || pmt->subtype == MEDIASUBTYPE_PCM_RAW || pmt->subtype == MEDIASUBTYPE_PCM_TWOS || pmt->subtype == MEDIASUBTYPE_PCM_SOWT
+        || pmt->subtype == MEDIASUBTYPE_PCM_IN24 || pmt->subtype == MEDIASUBTYPE_PCM_IN32 || pmt->subtype == MEDIASUBTYPE_PCM_FL32 || pmt->subtype == MEDIASUBTYPE_PCM_FL64
+        || pmt->subtype == MEDIASUBTYPE_PCM_IN24_le || pmt->subtype == MEDIASUBTYPE_PCM_IN32_le || pmt->subtype == MEDIASUBTYPE_PCM_FL32_le || pmt->subtype == MEDIASUBTYPE_PCM_FL64_le) {
+        return L"QTPCM";
+    } else if (pmt->subtype == MEDIASUBTYPE_TTA1) {
+        return L"TTA";
+    } else if (pmt->subtype == MEDIASUBTYPE_SAMR) {
+        return L"SAMR";
+    } else if (pmt->subtype == MEDIASUBTYPE_QDM2) {
+        return L"QDM2";
+    } else if (pmt->subtype == MEDIASUBTYPE_MSGSM610) {
+        return L"GSM610";
+    } else if (pmt->subtype == MEDIASUBTYPE_ALAW || pmt->subtype == MEDIASUBTYPE_MULAW) {
+        return L"G711";
+    } else if (pmt->subtype == MEDIASUBTYPE_G723 || pmt->subtype == MEDIASUBTYPE_VIVO_G723) {
+        return L"G723";
+    } else if (pmt->subtype == MEDIASUBTYPE_G726) {
+        return L"G726";
+    } else if (pmt->subtype == MEDIASUBTYPE_G729 || pmt->subtype == MEDIASUBTYPE_729A) {
+        return L"G729";
+    } else if (pmt->subtype == MEDIASUBTYPE_APE) {
+        return L"APE";
+    } else if (pmt->subtype == MEDIASUBTYPE_TAK) {
+        return L"TAK";
+    } else if (pmt->subtype == MEDIASUBTYPE_ALS) {
+        return L"ALS";
+    } else if (pmt->subtype == MEDIASUBTYPE_NELLYMOSER) {
+        return L"NELLY";
+    } else if (pmt->subtype == MEDIASUBTYPE_SPEEX) {
+        return L"Speex";
+    } else if (pmt->subtype == MEDIASUBTYPE_AES3) {
+        return L"AES3";
+    } else if (pmt->subtype == MEDIASUBTYPE_DSDL || pmt->subtype == MEDIASUBTYPE_DSDM || pmt->subtype == MEDIASUBTYPE_DSD1 || pmt->subtype == MEDIASUBTYPE_DSD8) {
+        return L"DSD";
+    } else if (pmt->subtype == MEDIASUBTYPE_IMC) {
+        return L"IMC";
+    } else if (pmt->subtype == MEDIASUBTYPE_VOXWARE_RT29) {
+        return L"RT29";
+    } else if (pmt->subtype == MEDIASUBTYPE_MPEG_LOAS) {
+        return L"LOAS";
+    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_AC4) {
+        return L"AC4";
+    }
+
+    if (pmt->subtype == MEDIASUBTYPE_FFMPEG_AUDIO) {
+        if (pmt->formattype == FORMAT_WaveFormatExFFMPEG) {
+            WAVEFORMATEXFFMPEG* wfeff = (WAVEFORMATEXFFMPEG*)pmt->pbFormat;
+            int nCodecId = wfeff->nCodecId;
+            if (nCodecId == 0x15067) {
+                return L"AC4";
+            }
+        }
+    }
+
+    if (_IsFourCC(pmt->subtype)) {
+        CString fcc;
+        DWORD a = (pmt->subtype.Data1 >> 24) & 0xFF;
+        DWORD b = (pmt->subtype.Data1 >> 16) & 0xFF;
+        DWORD c = (pmt->subtype.Data1 >> 8) & 0xFF;
+        DWORD d = (pmt->subtype.Data1 >> 0) & 0xFF;
+        if (a != 0 || b != 0) {
+            fcc.Format(_T("%02x%02x%02x%02x"), a, b, c, d);
+        } else {
+            fcc.Format(_T("%02x%02x"), c, d);
+        }
+        return fcc;
+    }
+
+    return L"UNKN";
+}
+
+bool GetVideoFormatNameFromMediaType(const GUID& guid, CString& name) {
+    if (GetMediaTypeFourCC(guid, name)) {
+        if (name == L"HVC1") {
+            name = L"HEVC";
+        } else if (name == L"AVC1") {
+            name = L"H264";
+        } else if (name == L"VP90") {
+            name = L"VP9";
+        } else if (name == L"AV01") {
+            name = L"AV1";
+        }
+        return true;
+    } else if (guid == MEDIASUBTYPE_MPEG1Payload || guid == MEDIASUBTYPE_MPEG1Video) {
+        name = L"MPEG1";
+        return true;
+    } else if (guid == MEDIASUBTYPE_MPEG2_VIDEO) {
+        name = L"MPEG2";
+        return true;
+    } else if (guid == MEDIASUBTYPE_ARGB32) {
+        name = L"ARGB";
+        return true;
+    } else if (guid == MEDIASUBTYPE_RGB32 || guid == MEDIASUBTYPE_RGB24) {
+        name = L"RGB";
+        return true;
+    } else if (guid == MEDIASUBTYPE_LAV_RAWVIDEO) {
+        name = L"RAW";
+        return true;
+    } else {
+        name = L"UNKN";
+        ASSERT(false);
+    }
+
+    return false;
 }

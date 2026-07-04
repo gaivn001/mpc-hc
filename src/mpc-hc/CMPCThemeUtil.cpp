@@ -14,7 +14,11 @@
 #include "Translations.h"
 #include "ImageGrayer.h"
 #include "CMPCThemePropPageButton.h"
+#include <dwmapi.h>
 #undef SubclassWindow
+
+using DLGTEMPLATEEX = _DialogSplitHelper::DLGTEMPLATEEX;
+using DLGITEMTEMPLATEEX = _DialogSplitHelper::DLGITEMTEMPLATEEX;
 
 CBrush CMPCThemeUtil::contentBrush;
 CBrush CMPCThemeUtil::windowBrush;
@@ -34,7 +38,6 @@ CMPCThemeUtil::~CMPCThemeUtil()
         delete allocatedWindows[i];
     }
 }
-
 
 void CMPCThemeUtil::fulfillThemeReqs(CWnd* wnd, SpecialThemeCases specialCase /* = 0 */)
 {
@@ -108,6 +111,13 @@ void CMPCThemeUtil::fulfillThemeReqs(CWnd* wnd, SpecialThemeCases specialCase /*
                             tChild->MoveWindow(wr);
                         }
                         makeThemed(pObject, tChild);
+                        if (ExternalPropertyPageWithAnalogCaptureSliders == specialCase && 0x416 == GetDlgCtrlID(tChild->m_hWnd)) {
+                            CStringW str;
+                            pObject->GetWindowTextW(str);
+                            str.Replace(L" \r\n ", L"\r\n"); //this prevents double-wrapping due to the space wrapping before the carriage return
+                            pObject->SetWindowTextW(str);
+                            pObject->ModifyStyle(0, TBS_DOWNISLEFT);
+                        }
                     }
                 } else if (0 == _tcsicmp(windowClass, WC_EDIT)) {
                     CMPCThemeEdit* pObject = DEBUG_NEW CMPCThemeEdit();
@@ -117,13 +127,23 @@ void CMPCThemeUtil::fulfillThemeReqs(CWnd* wnd, SpecialThemeCases specialCase /*
                     makeThemed(pObject, tChild);
                 } else if (0 == _tcsicmp(windowClass, _T("#32770"))) { //dialog class
                     CMPCThemeDialog* pObject = DEBUG_NEW CMPCThemeDialog(windowTitle == "");
+                    pObject->SetSpecialCase(specialCase);
                     makeThemed(pObject, tChild);
                 } else if (0 == _tcsicmp(windowClass, WC_COMBOBOX)) {
                     CMPCThemeComboBox* pObject = DEBUG_NEW CMPCThemeComboBox();
                     makeThemed(pObject, tChild);
+                } else if (0 == _tcsicmp(windowClass, WC_LISTVIEW)) {
+                    CMPCThemePlayerListCtrl* pObject = DEBUG_NEW CMPCThemePlayerListCtrl();
+                    makeThemed(pObject, tChild);
+                } else if (0 == _tcsicmp(windowClass, WC_LISTBOX)) {
+                    CMPCThemeListBox* pObject = DEBUG_NEW CMPCThemeListBox();
+                    makeThemed(pObject, tChild);
                 } else if (0 == _tcsicmp(windowClass, TRACKBAR_CLASS)) {
                     CMPCThemeSliderCtrl* pObject = DEBUG_NEW CMPCThemeSliderCtrl();
                     makeThemed(pObject, tChild);
+                    if (ExternalPropertyPageWithAnalogCaptureSliders == specialCase) {
+                        pObject->ModifyStyle(0, TBS_DOWNISLEFT);
+                    }
                 } else if (0 == _tcsicmp(windowClass, WC_TABCONTROL)) {
                     CMPCThemeTabCtrl* pObject = DEBUG_NEW CMPCThemeTabCtrl();
                     makeThemed(pObject, tChild);
@@ -182,7 +202,18 @@ void CMPCThemeUtil::EnableThemedDialogTooltips(CDialog* wnd)
     } else {
         wnd->EnableToolTips(TRUE);
     }
+}
 
+void CMPCThemeUtil::RedrawDialogTooltipIfVisible() {
+    if (AppIsThemeLoaded() && themedDialogToolTip.m_hWnd) {
+        themedDialogToolTip.RedrawIfVisible();
+    } else {
+        AFX_MODULE_THREAD_STATE* pModuleThreadState = AfxGetModuleThreadState();
+        CToolTipCtrl* pToolTip = pModuleThreadState->m_pToolTip;
+        if (pToolTip && ::IsWindow(pToolTip->m_hWnd) && pToolTip->IsWindowVisible()) {
+            pToolTip->Update();
+        }
+    }
 }
 
 void CMPCThemeUtil::PlaceThemedDialogTooltip(UINT_PTR nID)
@@ -215,68 +246,99 @@ LRESULT CALLBACK wndProcFileDialog(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM l
     return ::CallWindowProc(wndProcSink, hWnd, uMsg, wParam, lParam);
 }
 
-
-void CMPCThemeUtil::subClassFileDialog(CWnd* wnd, HWND hWnd, bool findSink)
-{
-    if (AfxGetAppSettings().bWindows10DarkThemeActive) {
-        initHelperObjects();
-        HWND pChild = ::GetWindow(hWnd, GW_CHILD);
-
-        while (pChild) {
-            TCHAR childWindowClass[MAX_PATH];
-            ::GetClassName(pChild, childWindowClass, _countof(childWindowClass));
-            if (findSink) {
-                if (0 == _tcsicmp(childWindowClass, _T("FloatNotifySink"))) { //children are the injected controls
-                    subClassFileDialog(wnd, pChild, false); //recurse into the sinks
-                }
-            } else {
-                if (0 == _tcsicmp(childWindowClass, WC_STATIC)) {
-                    CWnd* c = CWnd::FromHandle(pChild);
-                    c->UnsubclassWindow();
-                    CMPCThemeStatic* pObject = DEBUG_NEW CMPCThemeStatic();
-                    pObject->setFileDialogChild(true);
-                    allocatedWindows.push_back(pObject);
-                    pObject->SubclassWindow(pChild);
-                } else if (0 == _tcsicmp(childWindowClass, WC_BUTTON)) {
-                    CWnd* c = CWnd::FromHandle(pChild);
-                    DWORD style = c->GetStyle();
-                    DWORD buttonType = (style & BS_TYPEMASK);
-                    if (buttonType == BS_CHECKBOX || buttonType == BS_AUTOCHECKBOX) {
-                        c->UnsubclassWindow();
-                        CMPCThemeRadioOrCheck* pObject = DEBUG_NEW CMPCThemeRadioOrCheck();
-                        pObject->setFileDialogChild(true);
-                        allocatedWindows.push_back(pObject);
-                        pObject->SubclassWindow(pChild);
-                    }
-                } else if (0 == _tcsicmp(childWindowClass, WC_EDIT)) {
-                    CWnd* c = CWnd::FromHandle(pChild);
-                    c->UnsubclassWindow();
-                    CMPCThemeEdit* pObject = DEBUG_NEW CMPCThemeEdit();
-                    pObject->setFileDialogChild(true);
-                    allocatedWindows.push_back(pObject);
-                    pObject->SubclassWindow(pChild);
-                    if (nullptr == GetProp(hWnd, _T("WNDPROC_SINK"))) {
-                        LONG_PTR wndProcOld = ::SetWindowLongPtr(hWnd, GWLP_WNDPROC, (LONG_PTR)wndProcFileDialog);
-                        SetProp(hWnd, _T("WNDPROC_SINK"), (HANDLE)wndProcOld);
-                    }
-                }
-            }
-            pChild = ::GetNextWindow(pChild, GW_HWNDNEXT);
+void CMPCThemeUtil::subClassFileDialogWidgets(HWND widget, HWND parent, wchar_t* childWindowClass) {
+    if (0 == _wcsicmp(childWindowClass, WC_STATIC)) {
+        CWnd* c = CWnd::FromHandle(widget);
+        c->UnsubclassWindow();
+        CMPCThemeStatic* pObject = DEBUG_NEW CMPCThemeStatic();
+        pObject->setFileDialogChild(true);
+        allocatedWindows.push_back(pObject);
+        pObject->SubclassWindow(widget);
+    } else if (0 == _wcsicmp(childWindowClass, WC_BUTTON)) {
+        CWnd* c = CWnd::FromHandle(widget);
+        DWORD style = c->GetStyle();
+        DWORD buttonType = (style & BS_TYPEMASK);
+        if (buttonType == BS_CHECKBOX || buttonType == BS_AUTOCHECKBOX) {
+            c->UnsubclassWindow();
+            CMPCThemeRadioOrCheck* pObject = DEBUG_NEW CMPCThemeRadioOrCheck();
+            pObject->setFileDialogChild(true);
+            allocatedWindows.push_back(pObject);
+            pObject->SubclassWindow(widget);
+        }
+    } else if (0 == _wcsicmp(childWindowClass, WC_EDIT)) {
+        CWnd* c = CWnd::FromHandle(widget);
+        c->UnsubclassWindow();
+        CMPCThemeEdit* pObject = DEBUG_NEW CMPCThemeEdit();
+        pObject->setFileDialogChild(true);
+        allocatedWindows.push_back(pObject);
+        pObject->SubclassWindow(widget);
+        if (nullptr == GetProp(parent, _T("WNDPROC_SINK"))) {
+            LONG_PTR wndProcOld = ::SetWindowLongPtr(parent, GWLP_WNDPROC, (LONG_PTR)wndProcFileDialog);
+            SetProp(parent, _T("WNDPROC_SINK"), (HANDLE)wndProcOld);
         }
     }
 }
+
+void CMPCThemeUtil::subClassFileDialog(CWnd* wnd) {
+    if (AfxGetAppSettings().bWindows10DarkThemeActive) {
+        initHelperObjects();
+
+        HWND duiview = ::FindWindowExW(themableDialogHandle, NULL, L"DUIViewWndClassName", NULL);
+        HWND duihwnd = ::FindWindowExW(duiview, NULL, L"DirectUIHWND", NULL);
+
+        if (duihwnd) { //we found the FileDialog
+            if (dialogProminentControlStringID) { //if this is set, we assume there is a single prominent control (note, it's in the filedialog main window)
+                subClassFileDialogRecurse(wnd, themableDialogHandle, ProminentControlIDWidget);
+            } else {
+                subClassFileDialogRecurse(wnd, duihwnd, RecurseSinkWidgets);
+            }
+            themableDialogHandle = nullptr;
+            ::RedrawWindow(duiview, NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW | RDW_ALLCHILDREN);
+        }
+    }
+}
+
+void CMPCThemeUtil::subClassFileDialogRecurse(CWnd* wnd, HWND hWnd, FileDialogWidgetSearch searchType) {
+    HWND pChild = ::GetWindow(hWnd, GW_CHILD);
+    while (pChild) {
+        WCHAR childWindowClass[MAX_PATH];
+        ::GetClassName(pChild, childWindowClass, _countof(childWindowClass));
+        if (searchType == RecurseSinkWidgets) {
+            if (0 == _wcsicmp(childWindowClass, L"FloatNotifySink")) { //children are the injected controls
+                subClassFileDialogRecurse(wnd, pChild, ThemeAllChildren); //recurse and theme all children of sink
+            }
+        } else if (searchType == ThemeAllChildren) {
+            subClassFileDialogWidgets(pChild, hWnd, childWindowClass);
+        } else if (searchType == ProminentControlIDWidget){
+            WCHAR str[MAX_PATH];
+            ::GetWindowText(pChild, str, _countof(str));
+            if (0 == _wcsicmp(str, ResStr(dialogProminentControlStringID))) {
+                subClassFileDialogWidgets(pChild, hWnd, childWindowClass);
+                return;
+            }
+        }
+        pChild = ::GetNextWindow(pChild, GW_HWNDNEXT);
+    }
+}
+
+void CMPCThemeUtil::redrawAllThemedWidgets() {
+    for (auto w : allocatedWindows) {
+        w->RedrawWindow(NULL, NULL, RDW_INVALIDATE | RDW_UPDATENOW);
+    }
+}
+
 AFX_STATIC DLGITEMTEMPLATE* AFXAPI _AfxFindNextDlgItem(DLGITEMTEMPLATE* pItem, BOOL bDialogEx);
 AFX_STATIC DLGITEMTEMPLATE* AFXAPI _AfxFindFirstDlgItem(const DLGTEMPLATE* pTemplate);
 
 AFX_STATIC inline BOOL IsDialogEx(const DLGTEMPLATE* pTemplate)
 {
-    return ((_DialogSplitHelper::DLGTEMPLATEEX*)pTemplate)->signature == 0xFFFF;
+    return ((DLGTEMPLATEEX*)pTemplate)->signature == 0xFFFF;
 }
 
 static inline WORD& DlgTemplateItemCount(DLGTEMPLATE* pTemplate)
 {
     if (IsDialogEx(pTemplate)) {
-        return reinterpret_cast<_DialogSplitHelper::DLGTEMPLATEEX*>(pTemplate)->cDlgItems;
+        return reinterpret_cast<DLGTEMPLATEEX*>(pTemplate)->cDlgItems;
     } else {
         return pTemplate->cdit;
     }
@@ -285,7 +347,7 @@ static inline WORD& DlgTemplateItemCount(DLGTEMPLATE* pTemplate)
 static inline const WORD& DlgTemplateItemCount(const DLGTEMPLATE* pTemplate)
 {
     if (IsDialogEx(pTemplate)) {
-        return reinterpret_cast<const _DialogSplitHelper::DLGTEMPLATEEX*>(pTemplate)->cDlgItems;
+        return reinterpret_cast<const DLGTEMPLATEEX*>(pTemplate)->cDlgItems;
     } else {
         return pTemplate->cdit;
     }
@@ -331,7 +393,7 @@ bool CMPCThemeUtil::ModifyTemplates(CPropertySheet* sheet, CRuntimeClass* pageCl
                     pNextItem = _AfxFindNextDlgItem(pItem, bDialogEx);
                     DWORD dwOldProtect, tp;
                     if (bDialogEx) {
-                        _DialogSplitHelper::DLGITEMTEMPLATEEX* pItemEx = (_DialogSplitHelper::DLGITEMTEMPLATEEX*)pItem;
+                        auto* pItemEx = (DLGITEMTEMPLATEEX*)pItem;
                         if (pItemEx->id == id) {
                             if (VirtualProtect(&pItemEx->style, sizeof(pItemEx->style), PAGE_READWRITE, &dwOldProtect)) {
                                 pItemEx->style |= addStyle;
@@ -419,27 +481,30 @@ bool CMPCThemeUtil::MPCThemeEraseBkgnd(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
     }
 }
 
-bool CMPCThemeUtil::getFontByFace(CFont& font, CWnd* wnd, wchar_t* fontName, int size, LONG weight)
+bool CMPCThemeUtil::getFontByFaceForDpi(CFont& font, const wchar_t* fontName, int size, UINT dpi, LONG weight)
 {
     LOGFONT lf;
     memset(&lf, 0, sizeof(LOGFONT));
 
+    lf.lfHeight = -MulDiv(size, dpi, 72);
+    lf.lfWeight = weight;
+    lf.lfCharSet = DEFAULT_CHARSET;
+    lf.lfQuality = CLEARTYPE_QUALITY;
+    wcsncpy_s(lf.lfFaceName, fontName, LF_FACESIZE);
+
+    return font.CreateFontIndirect(&lf);
+}
+
+bool CMPCThemeUtil::getFontByFace(CFont& font, CWnd* wnd, const wchar_t* fontName, int size, LONG weight)
+{
     if (!wnd) {
         wnd = AfxGetMainWnd();
     }
 
     DpiHelper dpiWindow;
-
     dpiWindow.Override(wnd->GetSafeHwnd());
-    lf.lfHeight = -MulDiv(size, dpiWindow.DPIY(), 72);
 
-    lf.lfQuality = CLEARTYPE_QUALITY;
-
-    //lf.lfQuality = ANTIALIASED_QUALITY;
-    lf.lfWeight = weight;
-    wcsncpy_s(lf.lfFaceName, fontName, LF_FACESIZE);
-
-    return font.CreateFontIndirect(&lf);
+    return getFontByFaceForDpi(font, fontName, size, dpiWindow.DPIY(), weight);
 }
 
 bool CMPCThemeUtil::getFixedFont(CFont& font, CDC* pDC, CWnd* wnd)
@@ -526,7 +591,7 @@ CSize CMPCThemeUtil::GetTextSize(CString str, CDC* pDC, CFont* font)
     CFont* pOldFont = pDC->SelectObject(font);
 
     CRect r = { 0, 0, 0, 0 };
-    pDC->DrawText(str, r, DT_SINGLELINE | DT_CALCRECT);
+    pDC->DrawTextW(str, r, DT_SINGLELINE | DT_CALCRECT);
     CSize cs = r.Size();
     pDC->SelectObject(pOldFont);
     return cs;
@@ -618,7 +683,7 @@ void CMPCThemeUtil::DrawBufferedText(CDC* pDC, CString text, CRect rect, UINT fo
 
     CRect tr = rect;
     tr.OffsetRect(-tr.left, -tr.top);
-    dcMem.DrawText(text, tr, format);
+    dcMem.DrawTextW(text, tr, format);
 
     pDC->BitBlt(rect.left, rect.top, rect.Width(), rect.Height(), &dcMem, 0, 0, SRCCOPY);
 }
@@ -791,6 +856,47 @@ const std::vector<CMPCTheme::pathPoint> CMPCThemeUtil::getIconPathByDPI(CWnd* wn
     }
 }
 
+//MapDialogRect deficiencies:
+// 1. Caches results for windows even after they receive a DPI change
+// 2. for templateless dialogs (e.g., MessageBoxDialog.cpp), the caching requires a reboot to fix
+// 3. Does not honor selected font
+// 4. For PropSheet, always uses "MS Shell Dlg" no matter what the sheet has selected in the .rc
+
+void CMPCThemeUtil::MapDialogRectInternal(CDialog* wnd, CRect& r, CFont* font) {
+    if (!font || !wnd) {
+        return;
+    }
+
+    CDC* pDC;
+    if ((pDC = wnd->GetDC())) {
+        CFont* oldFont = pDC->SelectObject(font);
+
+        //average character dimensions: https://web.archive.org/web/20131208002908/http://support.microsoft.com/kb/125681
+        TEXTMETRICW tm;
+        SIZE size;
+        pDC->GetTextMetricsW(&tm);
+        GetTextExtentPoint32W(pDC->GetSafeHdc(), L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz", 52, &size);
+        pDC->SelectObject(oldFont);
+        wnd->ReleaseDC(pDC);
+
+        int avgWidth = (size.cx / 26 + 1) / 2;
+        int avgHeight = (WORD)(tm.tmHeight + tm.tmExternalLeading); //adipose: added tmExternalLeading which was not mentioned in kb125681, but see GetFontDimensions()
+
+        //MapDialogRect definition: https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-mapdialogrect
+        r.left = MulDiv(r.left, avgWidth, 4);
+        r.right = MulDiv(r.right, avgWidth, 4);
+        r.top = MulDiv(r.top, avgHeight, 8);
+        r.bottom = MulDiv(r.bottom, avgHeight, 8);
+    }
+}
+
+void CMPCThemeUtil::MapDialogRectMessageFont(CDialog* wnd, CRect& r) {
+    CFont msgFont;
+    if (!getFontByType(msgFont, wnd, CMPCThemeUtil::MessageFont)) {
+        return;
+    }
+    MapDialogRectInternal(wnd, r, &msgFont);
+}
 
 const std::vector<CMPCTheme::pathPoint> CMPCThemeUtil::getIconPathByDPI(CMPCThemeTitleBarControlButton* button)
 {
@@ -869,9 +975,18 @@ void CMPCThemeUtil::drawGripper(CWnd* window, CWnd* dpiRefWnd, CRect rectGripper
     flushMemDC(pDC, dcMem, rectGripper);
 }
 
+inline void FastFrameRect(CDC* pDC, const CRect& rect, COLORREF color) {
+    // Top
+    pDC->FillSolidRect(rect.left, rect.top, rect.Width(), 1, color);
+    // Bottom
+    pDC->FillSolidRect(rect.left, rect.bottom - 1, rect.Width(), 1, color);
+    // Left
+    pDC->FillSolidRect(rect.left, rect.top, 1, rect.Height(), color);
+    // Right
+    pDC->FillSolidRect(rect.right - 1, rect.top, 1, rect.Height(), color);
+}
 
-void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bool useSystemSize, CRect rectCheck, CDC* pDC, bool isRadio)
-{
+void CMPCThemeUtil::drawCheckBoxInternal(UINT checkState, bool isHover, bool useSystemSize, CRect rectCheck, CDC* pDC, bool isRadio, CPngImage* image, int size) {
     COLORREF borderClr, bgClr;
     COLORREF oldBkClr = pDC->GetBkColor(), oldTextClr = pDC->GetTextColor();
     if (isHover) {
@@ -881,17 +996,7 @@ void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bo
         borderClr = CMPCTheme::CheckboxBorderColor;
         bgClr = CMPCTheme::CheckboxBGColor;
     }
-
     if (useSystemSize) {
-        CPngImage image;
-        image.Load(getResourceByDPI(window, pDC, isRadio ? CMPCTheme::ThemeRadios : CMPCTheme::ThemeCheckBoxes), AfxGetInstanceHandle());
-        BITMAP bm;
-        image.GetBitmap(&bm);
-        int size = bm.bmHeight;
-
-        CDC mDC;
-        mDC.CreateCompatibleDC(pDC);
-        mDC.SelectObject(image);
         int index;
         if (isRadio) {
             index = RadioRegular;
@@ -908,12 +1013,9 @@ void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bo
             }
         }
         CRect drawRect(0, 0, size, size);
-        //drawRect.OffsetRect(rectCheck.left + (rectCheck.Width() - size) / 2, rectCheck.top + (rectCheck.Height() - size) / 2);
         drawRect.OffsetRect(rectCheck.left, rectCheck.top + (rectCheck.Height() - size) / 2);
-
-        if (!isRadio && checkState != BST_CHECKED) { //we can draw this w/o BMPs
-            CBrush brush(borderClr);
-            pDC->FrameRect(drawRect, &brush);
+        if (!isRadio && checkState != BST_CHECKED) {
+            FastFrameRect(pDC, drawRect, borderClr);
             drawRect.DeflateRect(1, 1);
             pDC->FillSolidRect(drawRect, bgClr);
             if (checkState == BST_INDETERMINATE) {
@@ -921,12 +1023,15 @@ void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bo
                 pDC->FillSolidRect(drawRect, CMPCTheme::CheckColor);
             }
         } else {
+            CDC mDC;
+            mDC.CreateCompatibleDC(pDC);
+            mDC.SelectObject(image);
+
             int left = index * size;
             pDC->BitBlt(drawRect.left, drawRect.top, drawRect.Width(), drawRect.Height(), &mDC, left, 0, SRCCOPY);
         }
     } else {
-        CBrush brush(borderClr);
-        pDC->FrameRect(rectCheck, &brush);
+        FastFrameRect(pDC, rectCheck, borderClr);
         rectCheck.DeflateRect(1, 1);
         pDC->FillSolidRect(rectCheck, bgClr);
         if (BST_CHECKED == checkState) {
@@ -954,6 +1059,28 @@ void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bo
     pDC->SetTextColor(oldTextClr);
 }
 
+void CMPCThemeUtil::drawCheckBox(CWnd* window, UINT checkState, bool isHover, bool useSystemSize, CRect rectCheck, CDC* pDC, bool isRadio /*= false*/, UINT resourceID /*= 0*/) {
+    struct ImageCache {
+        CPngImage image;
+        int size;
+    };
+    static std::map<UINT, ImageCache> cache;
+
+    if (!resourceID) {
+        resourceID = getResourceByDPI(window, pDC, isRadio ? CMPCTheme::ThemeRadios : CMPCTheme::ThemeCheckBoxes);
+    }
+
+    if (!cache.count(resourceID)) {
+        ImageCache& newCache = cache[resourceID];
+        newCache.image.Load(resourceID, AfxGetInstanceHandle());
+        BITMAP bm;
+        newCache.image.GetBitmap(&bm);
+        newCache.size = bm.bmHeight;
+    }
+
+    drawCheckBoxInternal(checkState, isHover, useSystemSize, rectCheck, pDC, isRadio, &cache[resourceID].image, cache[resourceID].size);
+}
+
 bool CMPCThemeUtil::canUseWin10DarkTheme()
 {
     if (AppNeedsThemedControls()) {
@@ -961,6 +1088,18 @@ bool CMPCThemeUtil::canUseWin10DarkTheme()
         RTL_OSVERSIONINFOW osvi = GetRealOSVersion();
         bool ret = (osvi.dwMajorVersion = 10 && osvi.dwMajorVersion >= 0 && osvi.dwBuildNumber >= 17763); //dark theme first available in win 10 1809
         return ret;
+    }
+    return false;
+}
+
+bool CMPCThemeUtil::IsBasicMode()
+{
+    // Returns true if DWM composition is disabled (Windows 7 basic mode, not classic)
+    BOOL bCompositionEnabled = FALSE;
+    DwmIsCompositionEnabled(&bCompositionEnabled);
+    if (!bCompositionEnabled) {
+        static BOOL tuIsThemeActive = IsThemeActive();
+        return tuIsThemeActive;
     }
     return false;
 }
@@ -976,9 +1115,7 @@ struct AFX_CTLCOLOR {
     UINT nCtlType;
 };
 
-void CMPCThemeUtil::drawParentDialogBGClr(CWnd* wnd, CDC* pDC, CRect r, bool fill)
-{
-    CBrush brush;
+HBRUSH CMPCThemeUtil::getParentDialogBGClr(CWnd* wnd, CDC* pDC) {
     WPARAM w = (WPARAM)pDC;
     AFX_CTLCOLOR ctl;
     ctl.hWnd = wnd->GetSafeHwnd();
@@ -988,7 +1125,14 @@ void CMPCThemeUtil::drawParentDialogBGClr(CWnd* wnd, CDC* pDC, CRect r, bool fil
     if (nullptr == parent) {
         parent = wnd;
     }
-    HBRUSH bg = (HBRUSH)parent->SendMessage(WM_CTLCOLORDLG, w, (LPARAM)& ctl);
+    HBRUSH bg = (HBRUSH)parent->SendMessage(WM_CTLCOLORDLG, w, (LPARAM)&ctl);
+    return bg;
+}
+
+void CMPCThemeUtil::drawParentDialogBGClr(CWnd* wnd, CDC* pDC, CRect r, bool fill)
+{
+    CBrush brush;
+    HBRUSH bg = getParentDialogBGClr(wnd, pDC);
     brush.Attach(bg);
     if (fill) {
         pDC->FillRect(r, &brush);
@@ -1047,3 +1191,162 @@ void CMPCThemeUtil::PreDoModalRTL(LPPROPSHEETHEADERW m_psh) {
     m_psh->dwFlags |= PSH_USECALLBACK;
     m_psh->pfnCallback = PropSheetCallBackRTL;
 }
+
+bool CMPCThemeUtil::IsRTL(CWnd* window) {
+    if (window->GetExStyle() & WS_EX_LAYOUTRTL) return true;
+    CWnd* parent = window;
+    while (parent = parent->GetParent()) {
+        DWORD styleEx = parent->GetExStyle();
+
+        if (styleEx & WS_EX_NOINHERITLAYOUT) { //child does not inherit layout, so we can drop out
+            break;
+        }
+
+        if (styleEx & WS_EX_LAYOUTRTL) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//Regions are relative to upper left of WINDOW rect (not client)
+//Note: RTL calculation of offset is from the right
+CPoint CMPCThemeUtil::GetClientRectOffset(CWnd* window) {
+    CRect twr, tcr;
+    window->GetWindowRect(twr);
+    window->GetClientRect(tcr);
+    ::MapWindowPoints(window->GetSafeHwnd(), HWND_DESKTOP, (LPPOINT)&tcr, 2);
+    CPoint offset = tcr.TopLeft() - twr.TopLeft();
+    if (IsRTL(window)) {
+        offset.x = twr.right - tcr.right; //if the window is RTL, the client offset in absolute screen coordinates must be measured from the right of the rects
+    }
+    return offset;
+}
+
+void CMPCThemeUtil::AdjustDynamicWidgetPair(CWnd* window, int leftWidget, int rightWidget) {
+    if (window && IsWindow(window->m_hWnd)) {
+        DpiHelper dpiWindow;
+        dpiWindow.Override(window->GetSafeHwnd());
+        LONG dynamicSpace = dpiWindow.ScaleX(5);
+
+        CWnd* leftW = window->GetDlgItem(leftWidget);
+        CWnd* rightW = window->GetDlgItem(rightWidget);
+
+        // Always auto-detect left widget type
+        WidgetPairType lType;
+        LRESULT lRes = leftW->SendMessage(WM_GETDLGCODE, 0, 0);
+        DWORD buttonType = (leftW->GetStyle() & BS_TYPEMASK);
+
+        if (DLGC_BUTTON == (lRes & DLGC_BUTTON) && (buttonType == BS_CHECKBOX || buttonType == BS_AUTOCHECKBOX)) {
+            lType = WidgetPairCheckBox;
+        } else { //we only support checkbox or text on the left, just assume it's text now
+            lType = WidgetPairText;
+        }
+
+        // Always auto-detect right widget type
+        WidgetPairType rType;
+        TCHAR windowClass[MAX_PATH];
+        ::GetClassName(rightW->GetSafeHwnd(), windowClass, _countof(windowClass));
+
+        if (0 == _tcsicmp(windowClass, WC_COMBOBOX)) {
+            rType = WidgetPairCombo;
+        } else { //we only support combo or edit on the right, just assume it's edit now
+            rType = WidgetPairEdit;
+        }
+
+        if (leftW && rightW && IsWindow(leftW->m_hWnd) && IsWindow(rightW->m_hWnd)) {
+            CRect l, r;
+            LONG leftWantsRight, rightWantsLeft;
+
+            leftW->GetWindowRect(l);
+            leftW->GetOwner()->ScreenToClient(l);
+            rightW->GetWindowRect(r);
+            rightW->GetOwner()->ScreenToClient(r);
+            CDC* lpDC = leftW->GetDC();
+            CFont* pFont = leftW->GetFont();
+            leftWantsRight = l.right;
+            rightWantsLeft = r.left;
+            {
+                int left = l.left;
+                if (lType == WidgetPairCheckBox) {
+                    left += dpiWindow.GetSystemMetricsDPI(SM_CXMENUCHECK) + 2;
+                }
+
+                CFont* pOldFont = lpDC->SelectObject(pFont);
+                TEXTMETRIC tm;
+                lpDC->GetTextMetricsW(&tm);
+
+                CString str;
+                leftW->GetWindowTextW(str);
+                CSize szText = lpDC->GetTextExtent(str);
+                lpDC->SelectObject(pOldFont);
+
+                leftWantsRight = left + szText.cx + tm.tmAveCharWidth;
+                leftW->ReleaseDC(lpDC);
+            }
+
+            {
+                if (rType == WidgetPairCombo) {
+                    //int wantWidth = (int)::SendMessage(rightW->m_hWnd, CB_GETDROPPEDWIDTH, 0, 0);
+                    CComboBox *cb = DYNAMIC_DOWNCAST(CComboBox, rightW);
+                    if (cb) {
+                        int wantWidth = CorrectComboListWidth(*cb);
+                        if (wantWidth != CB_ERR) {
+                            rightWantsLeft = r.right - wantWidth - GetSystemMetrics(SM_CXVSCROLL);
+                        }
+                    }
+                }
+            }
+            CRect cl = l, cr = r;
+            if (leftWantsRight > rightWantsLeft - dynamicSpace //overlaps; we will assume defaults are best
+                || (leftWantsRight < l.right && rightWantsLeft > r.left) // there is no need to resize
+                || (lType == WidgetPairText && DT_RIGHT == (leftW->GetStyle() & DT_RIGHT)) ) //right aligned text not supported, as the right edge is fixed
+            {
+                //do nothing
+            } else {
+                l.right = leftWantsRight;
+                //if necessary space would shrink the right widget, instead get as close to original size as possible
+                //this minimizes noticeable layout changes
+                r.left = std::min(rightWantsLeft, std::max(l.right + dynamicSpace, r.left));
+            }
+            if ((lType == WidgetPairText || lType == WidgetPairCheckBox) && (rType == WidgetPairCombo || rType == WidgetPairEdit)) {
+                l.top = r.top;
+                l.bottom += r.Height() - l.Height();
+                if (lType == WidgetPairText) {
+                    leftW->ModifyStyle(0, SS_CENTERIMAGE);
+                }
+            }
+
+            if (l != cl) {
+                leftW->MoveWindow(l);
+            }
+            if (r != cr) {
+                rightW->MoveWindow(r);
+            }
+        }
+    }
+}
+
+void CMPCThemeUtil::UpdateAnalogCaptureDeviceSlider(CScrollBar* pScrollBar) {
+    if (pScrollBar && ::IsWindow(pScrollBar->m_hWnd)) {
+        if (CSliderCtrl* slider = DYNAMIC_DOWNCAST(CSliderCtrl, pScrollBar)) {
+            slider->SendMessage(WM_KEYUP, VK_LEFT, 1); //does not move the slider, only forces current position to be registered
+        }
+    }
+}
+
+bool CMPCThemeUtil::IsWindowVisibleAndRendered(CWnd* window) {
+    if (!window || !IsWindow(window->m_hWnd) || !window->IsWindowVisible()) {
+        return false;
+    } else {
+        CRect r;
+        HDC hdc = GetWindowDC(window->m_hWnd);
+        GetClipBox(hdc, &r);
+        if (r.IsRectEmpty()) {
+            return false;
+        }
+    }
+    return true;
+}
+

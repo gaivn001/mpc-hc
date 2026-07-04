@@ -31,9 +31,6 @@
 #include "../../../DSUtil/vd.h"
 #include <mpc-hc_config.h>
 
-// only for debugging
-//#define DISABLE_USING_D3D9EX
-
 #define FRAMERATE_MAX_DELTA 3000
 
 #define REFERENCE_WIDTH 1920
@@ -173,13 +170,6 @@ CDX9AllocatorPresenter::CDX9AllocatorPresenter(HWND hWnd, bool bFullscreen, HRES
         (FARPROC&)m_pDwmEnableComposition = GetProcAddress(m_hDWMAPI, "DwmEnableComposition");
     }
 
-    Direct3DCreate9Ex(D3D_SDK_VERSION, &m_pD3DEx);
-    if (!m_pD3DEx) {
-        m_pD3D.Attach(Direct3DCreate9(D3D_SDK_VERSION));
-    } else {
-        m_pD3D = m_pD3DEx;
-    }
-
     const CRenderersSettings& r = GetRenderersSettings();
 
     if (r.m_AdvRendSets.bVMRDisableDesktopComposition) {
@@ -191,7 +181,14 @@ CDX9AllocatorPresenter::CDX9AllocatorPresenter(HWND hWnd, bool bFullscreen, HRES
         m_bDesktopCompositionDisabled = false;
     }
 
-    hr = CreateDevice(_Error);
+    Direct3DCreate9Ex(D3D_SDK_VERSION, &m_pD3DEx);
+    if (m_pD3DEx) {
+        m_pD3D = m_pD3DEx;
+        hr = CreateDevice(_Error);
+    } else {
+        _Error += L"Failed to create D3D9\n";
+        hr = E_UNEXPECTED;
+    }
 }
 #pragma warning(pop)
 
@@ -212,6 +209,7 @@ CDX9AllocatorPresenter::~CDX9AllocatorPresenter()
     m_pD3DDev     = nullptr;
     m_pD3DDevEx   = nullptr;
 
+    m_pAlphaBitmapTexture.Release();
     CleanupRenderingEngine();
 
     m_pD3D   = nullptr;
@@ -535,58 +533,45 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString& _Error)
     m_pOSDSurface = nullptr;
     m_pDirectDraw = nullptr;
 
+    m_bAlphaBitmapEnable = false;
+    m_pAlphaBitmapTexture.Release();
+    ZeroMemory(&m_AlphaBitmapParams, sizeof(m_AlphaBitmapParams));
+
     CleanupRenderingEngine();
 
-    UINT currentAdapter = GetAdapter(m_pD3D);
-    bool bTryToReset = (currentAdapter == m_CurrentAdapter);
-
-    if (!bTryToReset) {
-        m_pD3DDev = nullptr;
-        m_pD3DDevEx = nullptr;
-        m_CurrentAdapter = currentAdapter;
-    }
-
-    if (!m_pD3D) {
+    if (!m_pD3DEx) {
         _Error += L"Failed to create D3D9\n";
         return E_UNEXPECTED;
     }
 
     HRESULT hr = S_OK;
 
-    /*// TODO : add NVIDIA PerfHUD !!!
-
-    // Set default settings
-    UINT AdapterToUse=D3DADAPTER_DEFAULT;
-    D3DDEVTYPE DeviceType=D3DDEVTYPE_HAL;
-
-    #if SHIPPING_VERSION
-    // When building a shipping version, disable PerfHUD (opt-out)
-    #else
-    // Look for 'NVIDIA PerfHUD' adapter
-    // If it is present, override default settings
-    for (UINT Adapter=0;Adapter<g_pD3D->GetAdapterCount();Adapter++)
-    {
-      D3DADAPTER_IDENTIFIER9 Identifier;
-      HRESULT Res;
-
-    Res = g_pD3D->GetAdapterIdentifier(Adapter,0,&Identifier);
-      if (strstr(Identifier.Description,"PerfHUD") != 0)
-     {
-      AdapterToUse=Adapter;
-      DeviceType=D3DDEVTYPE_REF;
-      break;
-     }
+    if (m_pD3DDevEx) {
+        hr = m_pD3DDevEx->CheckDeviceState(NULL);
+        if (hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICEREMOVED || hr == D3DERR_DEVICEHUNG || hr == D3DERR_OUTOFVIDEOMEMORY) {
+            m_pD3DDevEx.Release();
+            m_pD3DDev.Release();
+            m_pD3DEx.Release();
+            m_pD3D.Release();
+            Direct3DCreate9Ex(D3D_SDK_VERSION, &m_pD3DEx);
+            if (m_pD3DEx) {
+                m_pD3D = m_pD3DEx;
+            } else {
+                return E_UNEXPECTED;
+            }
+        } else if (FAILED(hr)) {
+            m_pD3DDevEx.Release();
+            m_pD3DDev.Release();
+        }
     }
-    #endif
 
-    if (FAILED(g_pD3D->CreateDevice( AdapterToUse, DeviceType, hWnd,
-      D3DCREATE_HARDWARE_VERTEXPROCESSING,
-    &d3dpp, &g_pd3dDevice) ) )
-    {
-     return E_FAIL;
+    UINT currentAdapter = GetAdapter(m_pD3D);
+    bool bTryToReset = (currentAdapter == m_CurrentAdapter);
+    if (!bTryToReset) {
+        m_pD3DDev.Release();
+        m_pD3DDevEx.Release();
+        m_CurrentAdapter = currentAdapter;
     }
-    */
-
 
     //#define ENABLE_DDRAWSYNC
 #ifdef ENABLE_DDRAWSYNC
@@ -645,6 +630,8 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString& _Error)
     ZeroMemory(&d3ddm, sizeof(d3ddm));
 
     if (m_bIsFullscreen) {
+        CHECK_HR(m_pD3DEx->GetAdapterDisplayModeEx(m_CurrentAdapter, &DisplayMode, nullptr));
+
         if (m_bHighColorResolution) {
             pp.BackBufferFormat = D3DFMT_A2R10G10B10;
         } else {
@@ -659,79 +646,56 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString& _Error)
         if (r.m_AdvRendSets.bVMR9FullscreenGUISupport && !m_bHighColorResolution) {
             pp.Flags |= D3DPRESENTFLAG_LOCKABLE_BACKBUFFER;
         }
-        m_D3DDevExError = _T("No m_pD3DEx");
+        DisplayMode.Format = pp.BackBufferFormat;
+        pp.FullScreen_RefreshRateInHz = m_refreshRate = DisplayMode.RefreshRate;
+
+        m_ScreenSize.SetSize(DisplayMode.Width, DisplayMode.Height);
+        m_BackBufferSize = m_ScreenSize;
+        pp.BackBufferWidth = m_BackBufferSize.cx;
+        pp.BackBufferHeight = m_BackBufferSize.cy;
 
         if (!m_FocusThread) {
             m_FocusThread = (CFocusThread*)AfxBeginThread(RUNTIME_CLASS(CFocusThread), 0, 0, 0);
         }
-
         HWND hFocusWindow = m_FocusThread->GetFocusWindow();
         bTryToReset &= (m_hFocusWindow == hFocusWindow || fullScreenChanged);
         m_hFocusWindow = hFocusWindow;
 
-        if (m_pD3DEx) {
-            CHECK_HR(m_pD3DEx->GetAdapterDisplayModeEx(m_CurrentAdapter, &DisplayMode, nullptr));
+        bTryToReset = bTryToReset && m_pD3DDevEx;
+        if (bTryToReset) {
+            if (FAILED(hr = m_pD3DDevEx->ResetEx(&pp, &DisplayMode))) {
+                bTryToReset = false;
+            } 
+        }
 
-            m_ScreenSize.SetSize(DisplayMode.Width, DisplayMode.Height);
-            m_BackBufferSize = m_ScreenSize;
-
-            DisplayMode.Format = pp.BackBufferFormat;
-            pp.FullScreen_RefreshRateInHz = m_refreshRate = DisplayMode.RefreshRate;
-            pp.BackBufferWidth = m_BackBufferSize.cx;
-            pp.BackBufferHeight = m_BackBufferSize.cy;
-
-            bTryToReset = bTryToReset && m_pD3DDevEx && SUCCEEDED(hr = m_pD3DDevEx->ResetEx(&pp, &DisplayMode));
-
-            if (!bTryToReset) {
-                m_pD3DDev = nullptr;
-                m_pD3DDevEx = nullptr;
-                hr = m_pD3DEx->CreateDeviceEx(
-                         m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
-                         GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED | D3DCREATE_ENABLE_PRESENTSTATS | D3DCREATE_NOWINDOWCHANGES, //D3DCREATE_MANAGED
-                         &pp, &DisplayMode, &m_pD3DDevEx);
-            }
-
-            if (FAILED(hr)) {
-                m_D3DDevExError = GetWindowsErrorMessage(hr, nullptr);
-            } else {
-                m_D3DDevExError.Empty();
-            }
-
+        if (!bTryToReset) {
+            m_pD3DDev.Release();
+            m_pD3DDevEx.Release();
+            hr = m_pD3DEx->CreateDeviceEx(
+                        m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
+                        GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED | D3DCREATE_ENABLE_PRESENTSTATS | D3DCREATE_NOWINDOWCHANGES, //D3DCREATE_MANAGED
+                        &pp, &DisplayMode, &m_pD3DDevEx);
             if (m_pD3DDevEx) {
                 m_pD3DDev = m_pD3DDevEx;
-                m_BackbufferType = pp.BackBufferFormat;
-                m_DisplayType = DisplayMode.Format;
             }
         }
-        if (bTryToReset && m_pD3DDev && !m_pD3DDevEx) {
-            if (FAILED(hr = m_pD3DDev->Reset(&pp))) {
-                m_pD3DDev = nullptr;
-            }
+
+        if (FAILED(hr)) {
+            m_D3DDevExError = GetWindowsErrorMessage(hr, nullptr);
+        } else {
+            m_D3DDevExError.Empty();
         }
-        if (!m_pD3DDev) {
-            CHECK_HR(m_pD3D->GetAdapterDisplayMode(m_CurrentAdapter, &d3ddm));
-            d3ddm.Format = pp.BackBufferFormat;
 
-            m_ScreenSize.SetSize(d3ddm.Width, d3ddm.Height);
-            m_BackBufferSize = m_ScreenSize;
-
-            pp.FullScreen_RefreshRateInHz = m_refreshRate = d3ddm.RefreshRate;
-            pp.BackBufferWidth = m_BackBufferSize.cx;
-            pp.BackBufferHeight = m_BackBufferSize.cy;
-
-            hr = m_pD3D->CreateDevice(
-                     m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
-                     GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED | D3DCREATE_NOWINDOWCHANGES, //D3DCREATE_MANAGED
-                     &pp, &m_pD3DDev);
-            m_DisplayType = d3ddm.Format;
+        if (m_pD3DDevEx) {
             m_BackbufferType = pp.BackBufferFormat;
+            m_DisplayType = DisplayMode.Format;
         }
         if (m_pD3DDev && r.m_AdvRendSets.bVMR9FullscreenGUISupport && !m_bHighColorResolution) {
             m_pD3DDev->SetDialogBoxMode(true);
-            //if (m_pD3DDev->SetDialogBoxMode(true) != S_OK)
-            //  ExitProcess(0);
         }
     } else {
+        CHECK_HR(m_pD3DEx->GetAdapterDisplayModeEx(m_CurrentAdapter, &DisplayMode, nullptr));
+
         pp.Windowed = TRUE;
         pp.hDeviceWindow = m_hWnd;
         pp.SwapEffect = D3DSWAPEFFECT_COPY;
@@ -741,80 +705,40 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString& _Error)
             // Desktop composition takes care of the VSYNC
             pp.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
         }
+        m_refreshRate = DisplayMode.RefreshRate;
+
+        m_ScreenSize.SetSize(DisplayMode.Width, DisplayMode.Height);
+        m_BackBufferSize = GetBackBufferSize(m_ScreenSize, largestScreen, r.m_AdvRendSets.bDesktopSizeBackBuffer);
+        pp.BackBufferWidth  = m_BackBufferSize.cx;
+        pp.BackBufferHeight = m_BackBufferSize.cy;
 
         bTryToReset &= (m_hFocusWindow == m_hWnd || fullScreenChanged);
-        m_hFocusWindow = m_hWnd;
+        m_hFocusWindow = m_hWnd;   
 
-        if (m_pD3DEx) {
-            HRESULT getModeResult = m_pD3DEx->GetAdapterDisplayModeEx(m_CurrentAdapter, &DisplayMode, nullptr);
+        bTryToReset = bTryToReset && m_pD3DDevEx;
+        if (bTryToReset) {
+            if (FAILED(hr = m_pD3DDevEx->ResetEx(&pp, nullptr))) {
+                bTryToReset = false;
+            } 
+        }
 
-            if (getModeResult == D3DERR_NOTAVAILABLE) {
-                m_pD3DEx = nullptr;
-                Direct3DCreate9Ex(D3D_SDK_VERSION, &m_pD3DEx);
-                if (nullptr != m_pD3DEx) {
-                    getModeResult = m_pD3DEx->GetAdapterDisplayModeEx(m_CurrentAdapter, &DisplayMode, nullptr);
-                }
-            }
-            CHECK_HR(getModeResult);
-
-            m_ScreenSize.SetSize(DisplayMode.Width, DisplayMode.Height);
-            m_refreshRate = DisplayMode.RefreshRate;
-            m_BackBufferSize = GetBackBufferSize(m_ScreenSize, largestScreen, r.m_AdvRendSets.bDesktopSizeBackBuffer);
-            pp.BackBufferWidth  = m_BackBufferSize.cx;
-            pp.BackBufferHeight = m_BackBufferSize.cy;
-
-            bTryToReset = bTryToReset && m_pD3DDevEx && SUCCEEDED(hr = m_pD3DDevEx->ResetEx(&pp, nullptr));
-
-            if (!bTryToReset) {
-                m_pD3DDev = nullptr;
-                m_pD3DDevEx = nullptr;
-                // We can get 0x8876086a here when switching from two displays to one display using Win + P (Windows 7)
-                // Cause: We might not reinitialize dx correctly during the switch
-                hr = m_pD3DEx->CreateDeviceEx(
-                         m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
-                         GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED | D3DCREATE_ENABLE_PRESENTSTATS, //D3DCREATE_MANAGED
-                         &pp, nullptr, &m_pD3DDevEx);
-            }
+        if (!bTryToReset) {
+            m_pD3DDev.Release();
+            m_pD3DDevEx.Release();
+            // We can get 0x8876086a here when switching from two displays to one display using Win + P (Windows 7)
+            // Cause: We might not reinitialize dx correctly during the switch
+            hr = m_pD3DEx->CreateDeviceEx(
+                        m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
+                        GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED | D3DCREATE_ENABLE_PRESENTSTATS, //D3DCREATE_MANAGED
+                        &pp, nullptr, &m_pD3DDevEx);
             if (m_pD3DDevEx) {
                 m_pD3DDev = m_pD3DDevEx;
-                m_DisplayType = DisplayMode.Format;
             }
         }
-        if (bTryToReset && m_pD3DDev && !m_pD3DDevEx) {
-            if (FAILED(hr = m_pD3DDev->Reset(&pp))) {
-                m_pD3DDev = nullptr;
-            }
-        }
-        if (!m_pD3DDev) {
-            CHECK_HR(m_pD3D->GetAdapterDisplayMode(m_CurrentAdapter, &d3ddm));
-            m_ScreenSize.SetSize(d3ddm.Width, d3ddm.Height);
-            m_refreshRate = d3ddm.RefreshRate;
-            m_BackBufferSize = GetBackBufferSize(m_ScreenSize, largestScreen, r.m_AdvRendSets.bDesktopSizeBackBuffer);
-            pp.BackBufferWidth  = m_BackBufferSize.cx;
-            pp.BackBufferHeight = m_BackBufferSize.cy;
-
-            hr = m_pD3D->CreateDevice(
-                     m_CurrentAdapter, D3DDEVTYPE_HAL, m_hFocusWindow,
-                     GetVertexProcessing() | D3DCREATE_FPU_PRESERVE | D3DCREATE_MULTITHREADED, //D3DCREATE_MANAGED
-                     &pp, &m_pD3DDev);
-            m_DisplayType = d3ddm.Format;
+        if (m_pD3DDevEx) {
+            m_DisplayType = DisplayMode.Format;
         }
         m_BackbufferType = pp.BackBufferFormat;
-    }
-
-    if (m_pD3DDev) {
-        while (hr == D3DERR_DEVICELOST) {
-            TRACE(_T("D3DERR_DEVICELOST. Trying to Reset.\n"));
-            hr = m_pD3DDev->TestCooperativeLevel();
-        }
-        if (hr == D3DERR_DEVICENOTRESET) {
-            TRACE(_T("D3DERR_DEVICENOTRESET\n"));
-            hr = m_pD3DDev->Reset(&pp);
-        }
-
-        if (m_pD3DDevEx) {
-            m_pD3DDevEx->SetGPUThreadPriority(7);
-        }
     }
 
     if (FAILED(hr)) {
@@ -826,6 +750,9 @@ HRESULT CDX9AllocatorPresenter::CreateDevice(CString& _Error)
         return hr;
     }
 
+    if (m_pD3DDevEx) {
+        m_pD3DDevEx->SetGPUThreadPriority(7);
+    }
     ASSERT(m_pD3DDev);
 
     if (m_ScreenSize.cx <= 0 || m_ScreenSize.cy <= 0) {
@@ -1428,6 +1355,11 @@ STDMETHODIMP_(bool) CDX9AllocatorPresenter::Paint(bool bAll)
             }
             m_VMR9AlphaBitmap.dwFlags ^= VMRBITMAP_UPDATE;
 
+        }
+
+        if (m_bAlphaBitmapEnable && m_pAlphaBitmapTexture) {
+            CRect rcDst(rSrcPri);
+            AlphaBlt(rSrcPri, rcDst, m_pAlphaBitmapTexture);
         }
 
         if (rd->m_bResetStats) {

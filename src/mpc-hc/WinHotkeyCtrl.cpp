@@ -150,7 +150,7 @@ void CWinHotkeyCtrl::DrawButton(CRect rectButton)
         bool selected = GetButtonThemeState() == PBS_PRESSED;
         bool highlighted = GetButtonThemeState() == PBS_HOT;
         CFont* pOldFont = dc.SelectObject(GetFont());
-        CMPCThemeButton::drawButtonBase(&dc, rectButton, GetButtonText(), selected, highlighted, false, disabled, true);
+        CMPCThemeButton::drawButtonBase(&dc, rectButton, GetButtonText(), selected, highlighted, false, disabled, true, false);
         dc.SelectObject(pOldFont);
     } else {
         __super::DrawButton(rectButton);
@@ -274,7 +274,7 @@ void CWinHotkeyCtrl::OnContextMenu(CWnd*, CPoint pt)
     menu.AppendMenu(MF_STRING, 1, ResStr(IDS_APPLY));
     menu.AppendMenu(MF_STRING, 2, ResStr(IDS_CLEAR));
     menu.AppendMenu(MF_STRING, 3, ResStr(IDS_CANCEL));
-    if (AppIsThemeLoaded()) {
+    if (AppNeedsThemedControls()) {
         menu.fulfillThemeReqs();
     }
 

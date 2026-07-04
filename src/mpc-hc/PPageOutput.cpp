@@ -31,6 +31,8 @@
 #include "MainFrm.h"
 #include <mvrInterfaces.h>
 #include "FGManager.h"
+#include "CMPCThemeMsgBox.h"
+#include "../VideoRenderers/MPCVRAllocatorPresenter.h"
 
 // CPPageOutput dialog
 
@@ -177,70 +179,14 @@ BOOL CPPageOutput::OnInitDialog()
     }
 
     // List of available renderers
-    CAtlArray<CString> dispnames, listnames;
-    BeginEnumSysDev(CLSID_AudioRendererCategory, pMoniker) {
-        CComHeapPtr<OLECHAR> olestr;
-        if (FAILED(pMoniker->GetDisplayName(0, 0, &olestr))) {
-            continue;
-        }
+    std::map<CStringW,CStringW> devicelist = GetAudioDeviceList();
 
-        CStringW dispname(olestr);
-        CString listname;
-        CComPtr<IPropertyBag> pPB;
-        if (SUCCEEDED(pMoniker->BindToStorage(0, 0, IID_PPV_ARGS(&pPB)))) {
-            CComVariant var;
-            if (SUCCEEDED(pPB->Read(_T("FriendlyName"), &var, nullptr))) {
-                CString frname(var.bstrVal);
-                var.Clear();
-                if (SUCCEEDED(pPB->Read(_T("FilterData"), &var, nullptr))) {
-                    BSTR* pbstr;
-                    if (SUCCEEDED(SafeArrayAccessData(var.parray, (void**)&pbstr))) {
-                        frname.AppendFormat(_T(" (%08x)"), *((DWORD*)pbstr + 1));
-                        SafeArrayUnaccessData(var.parray);
-                    }
-                }
-                listname = frname;
-            }
-        } else {
-            listname = dispname;
-        }
-
-        dispnames.Add(dispname);
-        listnames.Add(listname);
-    }
-    EndEnumSysDev;
-
-    // Add them in organized order (Default/DirectSound/Other)
-    for (int i = 0; i < listnames.GetCount();) {
-        if (listnames[i].Find(L"Default") == 0) {
-            m_AudioRendererDisplayNames.Add(dispnames[i]);
-            m_iAudioRendererTypeCtrl.AddString(listnames[i]);
-            if (s.strAudioRendererDisplayName == dispnames[i] && m_iAudioRendererType == 0) {
-                m_iAudioRendererType = m_iAudioRendererTypeCtrl.GetCount() - 1;
-            }
-            listnames.RemoveAt(i);
-            dispnames.RemoveAt(i);
-        } else {
-            i++;
-        }
-    }
-    for (int i = 0; i < listnames.GetCount();) {
-        if (listnames[i].Find(L"DirectSound:") == 0) {
-            m_AudioRendererDisplayNames.Add(dispnames[i]);
-            m_iAudioRendererTypeCtrl.AddString(listnames[i]);
-            if (s.strAudioRendererDisplayName == dispnames[i] && m_iAudioRendererType == 0) {
-                m_iAudioRendererType = m_iAudioRendererTypeCtrl.GetCount() - 1;
-            }
-            listnames.RemoveAt(i);
-            dispnames.RemoveAt(i);
-        } else {
-            i++;
-        }
-    }
-    for (int i = 0; i < listnames.GetCount(); i++) {
-        m_AudioRendererDisplayNames.Add(dispnames[i]);
-        m_iAudioRendererTypeCtrl.AddString(listnames[i]);
-        if (s.strAudioRendererDisplayName == dispnames[i] && m_iAudioRendererType == 0) {
+    for (auto it = devicelist.cbegin(); it != devicelist.cend(); it++) {
+        CString description = (*it).first;
+        CString deviceid = (*it).second;
+        m_AudioRendererDisplayNames.Add(deviceid);
+        m_iAudioRendererTypeCtrl.AddString(description);
+        if (s.strAudioRendererDisplayName == deviceid && m_iAudioRendererType == 0) {
             m_iAudioRendererType = m_iAudioRendererTypeCtrl.GetCount() - 1;
         }
     }
@@ -314,9 +260,6 @@ BOOL CPPageOutput::OnInitDialog()
             case VIDRNDT_DS_DEFAULT:
                 resName = IDS_PPAGE_OUTPUT_VMR7;
                 break;
-            case VIDRNDT_DS_OLDRENDERER:
-                resName = IDS_PPAGE_OUTPUT_OLDRENDERER;
-                break;
             case VIDRNDT_DS_OVERLAYMIXER:
                 resName = IDS_PPAGE_OUTPUT_OVERLAYMIXER;
                 break;
@@ -377,7 +320,6 @@ BOOL CPPageOutput::OnInitDialog()
     addRenderer(VIDRNDT_DS_DEFAULT);
     addRenderer(VIDRNDT_DS_DXR);
     addRenderer(VIDRNDT_DS_OVERLAYMIXER);
-    addRenderer(VIDRNDT_DS_OLDRENDERER);
     addRenderer(VIDRNDT_DS_NULL_COMP);
     addRenderer(VIDRNDT_DS_NULL_UNCOMP);
 
@@ -503,12 +445,18 @@ void CPPageOutput::OpenVideoRendererSettings() {
         return;
     }
 
-    if (!AfxGetMainFrame()->FilterSettingsByClassID(clsid, this)) { //if it is currently in use, get the running instance
-        CFGFilterRegistry fvr(clsid);
-        CComPtr<IBaseFilter> pBF;
-        CInterfaceList<IUnknown, &IID_IUnknown> pUnks; //unused
-        if (!FAILED(fvr.Create(&pBF, pUnks))) { //otherwise, create our own
-            AfxGetMainFrame()->FilterSettings(CComPtr<IUnknown>(pBF), this);
+    auto m = AfxGetMainFrame();
+    if (!m->FilterSettingsByClassID(clsid, this)) { //if it is currently in use, get the running instance
+        CComPtr<IUnknown> pIU;
+        if (CLSID_MPCVR == clsid && SUCCEEDED(DSObjects::CMPCVRAllocatorPresenter::InstantiateInternalMPCVR(pIU, nullptr))) {
+            m->FilterSettings(pIU, this);
+        } else {
+            CFGFilterRegistry fvr(clsid);
+            CComPtr<IBaseFilter> pBF;
+            CInterfaceList<IUnknown, &IID_IUnknown> pUnks; //unused
+            if (SUCCEEDED(fvr.Create(&pBF, pUnks))) { //otherwise, create our own
+                m->FilterSettings(CComPtr<IUnknown>(pBF), this);
+            }
         }
     }
 }
@@ -595,10 +543,6 @@ void CPPageOutput::OnDSRendererChange()
             m_iDSSaveImageSupport.SetIcon(m_tick);
             m_wndToolTip.UpdateTipText(ResStr(IDC_DSSYSDEF), GetDlgItem(IDC_VIDRND_COMBO));
             break;
-        case VIDRNDT_DS_OLDRENDERER:
-            m_iDSSaveImageSupport.SetIcon(m_tick);
-            m_wndToolTip.UpdateTipText(ResStr(IDC_DSOLD), GetDlgItem(IDC_VIDRND_COMBO));
-            break;
         case VIDRNDT_DS_OVERLAYMIXER:
             m_wndToolTip.UpdateTipText(ResStr(IDC_DSOVERLAYMIXER), GetDlgItem(IDC_VIDRND_COMBO));
             break;
@@ -624,7 +568,6 @@ void CPPageOutput::OnDSRendererChange()
             GetDlgItem(IDC_CACHESHADERS)->EnableWindow(TRUE);
             GetDlgItem(IDC_DX_SURFACE)->EnableWindow(TRUE);
             GetDlgItem(IDC_DX9RESIZER_COMBO)->EnableWindow(TRUE);
-            GetDlgItem(IDC_FULLSCREEN_MONITOR_CHECK)->EnableWindow(TRUE);
 
             if (m_iAPSurfaceUsage == VIDRNDT_AP_TEXTURE3D) {
                 m_iDSShaderSupport.SetIcon(m_tick);
@@ -737,8 +680,7 @@ void CPPageOutput::OnSubtitleRendererChange()
 void CPPageOutput::OnFullscreenCheck()
 {
     UpdateData();
-    if (m_fD3DFullscreen &&
-            (MessageBox(ResStr(IDS_D3DFS_WARNING), nullptr, MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDNO)) {
+    if (m_fD3DFullscreen && CMPCThemeMsgBox::MessageBoxW(this, ResStr(IDS_D3DFS_WARNING), nullptr, MB_ICONQUESTION | MB_YESNO | MB_DEFBUTTON2) == IDNO) {
         m_fD3DFullscreen = false;
         UpdateData(FALSE);
     } else {
@@ -777,9 +719,6 @@ void CPPageOutput::UpdateSubtitleRendererList()
             case CAppSettings::SubtitleRenderer::XY_SUB_FILTER:
                 sName = ResStr(IDS_SUBTITLE_RENDERER_XY_SUB_FILTER);
                 break;
-            case CAppSettings::SubtitleRenderer::ASS_FILTER:
-                sName = ResStr(IDS_SUBTITLE_RENDERER_ASS_FILTER);
-                break;
             case CAppSettings::SubtitleRenderer::NONE:
                 sName = ResStr(IDS_SUBTITLE_RENDERER_NONE);
                 break;
@@ -800,7 +739,6 @@ void CPPageOutput::UpdateSubtitleRendererList()
     addSubtitleRenderer(CAppSettings::SubtitleRenderer::INTERNAL);
     addSubtitleRenderer(CAppSettings::SubtitleRenderer::VS_FILTER);
     addSubtitleRenderer(CAppSettings::SubtitleRenderer::XY_SUB_FILTER);
-    addSubtitleRenderer(CAppSettings::SubtitleRenderer::ASS_FILTER);
     addSubtitleRenderer(CAppSettings::SubtitleRenderer::NONE);
     m_SubtitleRendererCtrl.SetCurSel(0);
     if (m_SubtitleRendererCtrl.IsWindowEnabled()) {

@@ -29,6 +29,7 @@
 #include "../filters/muxer/MatroskaMuxer/MatroskaMuxer.h"
 #include "../filters/muxer/DSMMuxer/DSMMuxer.h"
 #include "../filters/transform/BufferFilter/BufferFilter.h"
+#include "CMPCThemeMsgBox.h"
 
 static CString NormalizeMediaName(const CString& displayName)
 {
@@ -521,9 +522,10 @@ static int ShowPPage(CAtlArray<Codec>& codecs, const CComboBox& box, HWND hWnd =
 // CPlayerCaptureDialog dialog
 
 //IMPLEMENT_DYNAMIC(CPlayerCaptureDialog, CMPCThemeResizableDialog)
-CPlayerCaptureDialog::CPlayerCaptureDialog(CMainFrame* pMainFrame)
+CPlayerCaptureDialog::CPlayerCaptureDialog(CMainFrame* pMainFrame, CPlayerCaptureBar* playerCaptureBar)
     : CMPCThemeResizableDialog(CPlayerCaptureDialog::IDD, nullptr)
     , m_pMainFrame(pMainFrame)
+    , playerCaptureBar(playerCaptureBar)
     , m_bInitialized(false)
     , m_vidfps(0)
     , m_nVidBuffers(0)
@@ -663,7 +665,6 @@ void CPlayerCaptureDialog::InitControls()
 void CPlayerCaptureDialog::EmptyVideo()
 {
     // first save channel from previous session
-
     if (m_pAMTuner && !m_vidDisplayName.IsEmpty()) {
         long lChannel = 0, lVivSub = 0, lAudSub = 0;
         m_pAMTuner->get_Channel(&lChannel, &lVivSub, &lAudSub);
@@ -994,6 +995,11 @@ void CPlayerCaptureDialog::SetupVideoControls(
     CStringW displayName,
     IAMStreamConfig* pAMSC, IAMCrossbar* pAMXB, IAMTVTuner* pAMTuner)
 {
+    if (!this) {
+        ASSERT(false);
+        return;
+    }
+
     EmptyVideo();
 
     m_vidDisplayName = displayName;
@@ -1176,6 +1182,10 @@ void CPlayerCaptureDialog::SetupAudioControls(
     CStringW displayName,
     IAMStreamConfig* pAMSC, const CInterfaceArray<IAMAudioInputMixer>& pAMAIM)
 {
+    if (!this) {
+        return;
+    }
+
     EmptyAudio();
 
     m_audDisplayName = displayName;
@@ -1575,6 +1585,8 @@ void CPlayerCaptureDialog::OnOpenFile()
                    OFN_EXPLORER | OFN_ENABLESIZING | OFN_HIDEREADONLY | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR,
                    _T("Media files (*.avi,*.ogm,*.mkv,*.dsm)|*.avi;*.ogm;*.mkv;*.dsm|"), this, 0);
 
+    playerCaptureBar->OnEnterMenuLoop(false);
+
     if (fd.DoModal() == IDOK) {
         CString str = fd.GetPathName();
 
@@ -1603,7 +1615,8 @@ void CPlayerCaptureDialog::OnOpenFile()
 
         UpdateData(FALSE);
     }
-
+    playerCaptureBar->OnExitMenuLoop(false);
+    GetDlgItem(IDC_EDIT4)->SetFocus(); //this is going to keep the bar from auto-hiding after exiting the modal dialog
     UpdateOutputControls();
 }
 
@@ -1631,7 +1644,7 @@ void CPlayerCaptureDialog::OnRecord()
         if (!pFSF
                 || FAILED(pFSF->SetFileName(CStringW(file), nullptr))
                 || FAILED(pFSF->SetMode(AM_FILE_OVERWRITE))) {
-            MessageBox(ResStr(IDS_CAPTURE_ERROR_OUT_FILE), ResStr(IDS_CAPTURE_ERROR), MB_ICONERROR | MB_OK);
+            CMPCThemeMsgBox::MessageBoxW(this, ResStr(IDS_CAPTURE_ERROR_OUT_FILE), ResStr(IDS_CAPTURE_ERROR), MB_ICONERROR | MB_OK);
             return;
         }
 
@@ -1651,7 +1664,7 @@ void CPlayerCaptureDialog::OnRecord()
             if (!pFSFAudioMux
                     || FAILED(pFSFAudioMux->SetFileName(CStringW(audfn), nullptr))
                     || FAILED(pFSFAudioMux->SetMode(AM_FILE_OVERWRITE))) {
-                MessageBox(ResStr(IDS_CAPTURE_ERROR_AUD_OUT_FILE), ResStr(IDS_CAPTURE_ERROR), MB_ICONERROR | MB_OK);
+                CMPCThemeMsgBox::MessageBoxW(this, ResStr(IDS_CAPTURE_ERROR_AUD_OUT_FILE), ResStr(IDS_CAPTURE_ERROR), MB_ICONERROR | MB_OK);
                 return;
             }
         }

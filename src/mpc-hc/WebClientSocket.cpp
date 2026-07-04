@@ -397,6 +397,10 @@ bool CWebClientSocket::OnCommand(CStringA& hdr, CStringA& body, CStringA& mime)
             }
         } else {
             if (arg == _T(CMD_SETPOS) && m_request.Lookup("position", arg)) {
+                REFERENCE_TIME rtDur = m_pMainFrame->GetDur();
+                if (rtDur == 0) {
+                    return false;
+                }
                 int h, m, s, ms = 0;
                 TCHAR c;
                 if (_stscanf_s(arg, _T("%d%c%d%c%d%c%d"), &h, &c, 1, &m, &c, 1, &s, &c, 1, &ms) >= 5) {
@@ -409,9 +413,13 @@ bool CWebClientSocket::OnCommand(CStringA& hdr, CStringA& body, CStringA& mime)
                     }
                 }
             } else if (arg == _T(CMD_SETPOS) && m_request.Lookup("percent", arg)) {
+                REFERENCE_TIME rtDur = m_pMainFrame->GetDur();
+                if (rtDur == 0) {
+                    return false;
+                }
                 float percent = 0;
                 if (_stscanf_s(arg, _T("%f"), &percent) == 1) {
-                    m_pMainFrame->SeekTo((REFERENCE_TIME)(percent / 100 * m_pMainFrame->GetDur()));
+                    m_pMainFrame->SeekTo((REFERENCE_TIME)(percent / 100 * rtDur));
                 }
             } else if (arg == _T(CMD_SETVOLUME) && m_request.Lookup("volume", arg)) {
                 int volume = _tcstol(arg, nullptr, 10);
@@ -680,8 +688,6 @@ bool CWebClientSocket::OnControls(CStringA& hdr, CStringA& body, CStringA& mime)
             break;
     }
 
-    CString playbackrate = _T("1"); // TODO
-
     CString volumelevel, muted;
     volumelevel.Format(_T("%d"), m_pMainFrame->m_wndToolBar.m_volctrl.GetPos());
     muted.Format(_T("%d"), m_pMainFrame->m_wndToolBar.Volume == -10000 ? 1 : 0);
@@ -701,7 +707,7 @@ bool CWebClientSocket::OnControls(CStringA& hdr, CStringA& body, CStringA& mime)
     body.Replace("[durationstring]", UTF8(ReftimeToString2(m_pMainFrame->GetDur())));
     body.Replace("[volumelevel]", UTF8(volumelevel));
     body.Replace("[muted]", UTF8(muted));
-    body.Replace("[playbackrate]", UTF8(playbackrate));
+    body.Replace("[playbackrate]", UTF8(NumToCString(m_pMainFrame->GetPlayingRate())));
     body.Replace("[reloadtime]", UTF8(reloadtime));
 
     return true;
@@ -738,8 +744,6 @@ bool CWebClientSocket::OnVariables(CStringA& hdr, CStringA& body, CStringA& mime
             break;
     }
 
-    CString playbackrate = _T("1"); // TODO
-
     CString volumelevel, muted;
     volumelevel.Format(_T("%d"), m_pMainFrame->m_wndToolBar.m_volctrl.GetPos());
     muted.Format(_T("%d"), m_pMainFrame->m_wndToolBar.Volume == -10000 ? 1 : 0);
@@ -760,7 +764,7 @@ bool CWebClientSocket::OnVariables(CStringA& hdr, CStringA& body, CStringA& mime
     body.Replace("[durationstring]", UTF8(ReftimeToString2(m_pMainFrame->GetDur())));
     body.Replace("[volumelevel]", UTF8(volumelevel));
     body.Replace("[muted]", UTF8(muted));
-    body.Replace("[playbackrate]", UTF8(playbackrate));
+    body.Replace("[playbackrate]", UTF8(NumToCString(m_pMainFrame->GetPlayingRate())));
     body.Replace("[size]", UTF8(GetSize()));
     body.Replace("[reloadtime]", UTF8(reloadtime));
     body.Replace("[version]", UTF8(AfxGetMyApp()->m_strVersion));

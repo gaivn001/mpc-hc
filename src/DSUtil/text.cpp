@@ -356,3 +356,75 @@ bool IsNameSimilar(const CString& title, const CString& fileName) {
     if (fileName.Find(title.Left(25)) > -1) return true;
     return false;
 }
+
+CStringW ToUnicode(CStringW str, DWORD CharSet) {
+    CStringW ret;
+    DWORD cp = CharSetToCodePage(CharSet);
+
+    for (int i = 0, j = str.GetLength(); i < j; i++) {
+        WCHAR wc = str.GetAt(i);
+        char c = wc & 0xff;
+
+        if (IsDBCSLeadByteEx(cp, (BYTE)wc)) {
+            i++;
+
+            if (i < j) {
+                char cc[2];
+                cc[0] = c;
+                cc[1] = (char)str.GetAt(i);
+
+                MultiByteToWideChar(cp, 0, cc, 2, &wc, 1);
+            }
+        } else {
+            MultiByteToWideChar(cp, 0, &c, 1, &wc, 1);
+        }
+
+        ret += wc;
+    }
+
+    return ret;
+}
+
+void AppendWithDelimiter(CStringW &output, CStringW append, wchar_t delim) {
+    if (!append.IsEmpty()) {
+        if (!output.IsEmpty()) {
+            output.AppendChar(delim);
+        }
+        output.Append(append);
+    }
+}
+
+bool EndsWith(CStringW str, CStringW suffix) {
+    const int str_len = str.GetLength();
+    const int suffix_len = suffix.GetLength();
+    return str_len >= suffix_len && 0 == str.Right(suffix_len).Compare(suffix);
+}
+
+bool StartsWith(CStringW str, CStringW prefix) {
+    const int str_len = str.GetLength();
+    const int prefix_len = prefix.GetLength();
+    return str_len >= prefix_len && 0 == str.Left(prefix_len).Compare(prefix);
+}
+
+bool EndsWithNoCase(CStringW str, CStringW suffix) {
+    const int str_len = str.GetLength();
+    const int suffix_len = suffix.GetLength();
+    return str_len >= suffix_len && 0 == str.Right(suffix_len).CompareNoCase(suffix);
+}
+
+bool StartsWithNoCase(CStringW str, CStringW prefix) {
+    const int str_len = str.GetLength();
+    const int prefix_len = prefix.GetLength();
+    return str_len >= prefix_len && 0 == str.Left(prefix_len).CompareNoCase(prefix);
+}
+
+CStringW& TrimLeadingUTF16BOM(CStringW& str)
+{
+    if (str.GetLength() >= 2) {
+        int i = 0;
+        while (i++ < 2 && (str.GetAt(0) == 0xFFEF || str.GetAt(0) == 0xFEFF)) {
+            str.Delete(0, 1);
+        }
+    }
+    return str;
+}

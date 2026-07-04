@@ -25,6 +25,7 @@
 #include <algorithm>
 #include "TextFile.h"
 #include "Utf8.h"
+#include "../DSUtil/PathUtils.h"
 
 #define TEXTFILE_BUFFER_SIZE (64 * 1024)
 
@@ -43,7 +44,16 @@ CTextFile::CTextFile(enc e)
 
 bool CTextFile::Open(LPCTSTR lpszFileName)
 {
-    if (!__super::Open(lpszFileName, modeRead | typeBinary | shareDenyNone)) {
+    wchar_t shortpath[MAX_PATH];
+    LPCTSTR lpszFileNameShort = lpszFileName;
+    if (lstrlen(lpszFileName) > MAX_PATH) {
+        DWORD len = GetShortPathNameW(lpszFileName, shortpath, MAX_PATH);
+        if (len > 0 && len <= MAX_PATH) {
+            lpszFileNameShort = shortpath;
+        }
+    }
+
+    if (!__super::Open(lpszFileNameShort, modeRead | typeBinary | shareDenyNone)) {
         return false;
     }
 
@@ -748,14 +758,28 @@ CWebTextFile::CWebTextFile(CTextFile::enc e, LONGLONG llMaxSize)
 
 bool CWebTextFile::Open(LPCTSTR lpszFileName)
 {
+    DWORD dwError = 0;
+    return Open(lpszFileName, dwError);
+}
+
+bool CWebTextFile::Open(LPCTSTR lpszFileName, DWORD& dwError)
+{
+    if (!m_buffer.m_p || !m_wbuffer.m_p) {
+        ASSERT(false);
+        return false;
+    }
+
     CString fn(lpszFileName);
 
-    if (fn.Find(_T("://")) == -1) {
+    if (!PathUtils::IsURL(fn)) {
         return __super::Open(lpszFileName);
     }
 
     try {
         CInternetSession is;
+        is.SetOption(INTERNET_OPTION_CONNECT_TIMEOUT, 5000);
+        is.SetOption(INTERNET_OPTION_RECEIVE_TIMEOUT, 5000);
+        is.SetOption(INTERNET_OPTION_SEND_TIMEOUT, 5000);
 
         CAutoPtr<CStdioFile> f(is.OpenURL(fn, 1, INTERNET_FLAG_TRANSFER_BINARY | INTERNET_FLAG_EXISTING_CONNECT));
         if (!f) {
@@ -790,7 +814,10 @@ bool CWebTextFile::Open(LPCTSTR lpszFileName)
 
         f->Close(); // must close it because the desctructor doesn't seem to do it and we will get an exception when "is" is destroying
     } catch (CInternetException* ie) {
+        dwError = ie->m_dwError;
         ie->Delete();
+        return false;
+    } catch (...) {
         return false;
     }
 

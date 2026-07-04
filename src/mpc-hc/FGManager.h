@@ -54,6 +54,8 @@ private:
     CComPtr<IUnknown> m_pUnkInner;
     DWORD m_dwRegister;
 
+    bool m_aborted;
+
     CStreamPath m_streampath;
     CAutoPtrArray<CStreamDeadEnd> m_deadends;
 
@@ -64,7 +66,13 @@ protected:
 
     BOOL m_ignoreVideo;
 
+    CString m_useragent;
+    CString m_referrer;
+
     static bool CheckBytes(HANDLE hFile, CString chkbytes);
+
+    bool HasFilterOverride(CLSID clsid);
+    bool HasFilterOverride(CStringW DisplayName);
 
     HRESULT EnumSourceFilters(LPCWSTR lpcwstrFileName, CFGFilterList& fl);
     HRESULT AddSourceFilter(CFGFilter* pFGF, LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrFilterName, IBaseFilter** ppBF);
@@ -119,13 +127,17 @@ protected:
 	bool m_bIsPreview,m_bPreviewSupportsRotation;
     CStringW m_entryRFS;
     bool m_bIsCapture;
+    CStringW m_input; // used as hint to determine which filters to use
 
 public:
-	CFGManager(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd = 0, bool IsPreview = false);
+	CFGManager(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd = 0, bool IsPreview = false);
     virtual ~CFGManager();
     HRESULT RenderRFSFileEntry(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlayList, CStringW entryRFS);
     bool PreviewSupportsRotation() { return m_bPreviewSupportsRotation; }
     static CUnknown* WINAPI GetMpcAudioRendererInstance(LPUNKNOWN lpunk, HRESULT* phr);
+
+    void SetUserAgent(CString ua) { m_useragent = ua; };
+    void SetReferrer(CString ref) { m_referrer = ref; };
 
     DECLARE_IUNKNOWN;
     STDMETHODIMP NonDelegatingQueryInterface(REFIID riid, void** ppv);
@@ -145,10 +157,9 @@ public:
     void InsertOtherInternalSourcefilters(bool IsPreview = false);
     void InsertSubtitleFilters(bool IsPreview = false);
     void InsertBlockedFilters();
-    void InsertBroadcomDecoder();
 
 public:
-	CFGManagerCustom(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd = 0, bool IsPreview = false);
+	CFGManagerCustom(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd = 0, bool IsPreview = false);
 };
 
 class CFGManagerPlayer : public CFGManagerCustom
@@ -161,7 +172,7 @@ protected:
     STDMETHODIMP ConnectDirect(IPin* pPinOut, IPin* pPinIn, const AM_MEDIA_TYPE* pmt);
 
 public:
-	CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview = false);
+	CFGManagerPlayer(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd, bool IsPreview = false);
 };
 
 class CFGManagerDVD : public CFGManagerPlayer
@@ -173,19 +184,13 @@ protected:
     STDMETHODIMP AddSourceFilter(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrFilterName, IBaseFilter** ppFilter);
 
 public:
-	CFGManagerDVD(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview = false);
+	CFGManagerDVD(LPCWSTR pInputFileURL, HWND hWnd, bool IsPreview = false);
 };
 
 class CFGManagerCapture : public CFGManagerPlayer
 {
 public:
-    CFGManagerCapture(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd);
-};
-
-class CFGManagerMuxer : public CFGManagerCustom
-{
-public:
-    CFGManagerMuxer(LPCTSTR pName, LPUNKNOWN pUnk);
+    CFGManagerCapture(HWND hWnd);
 };
 
 //

@@ -44,12 +44,13 @@ CPlaylistItem::CPlaylistItem()
     , m_subs()
     , m_fInvalid(false)
     , m_label(_T(""))
-    , m_bYoutubeDL(false)
-    , m_ydlSourceURL(_T(""))
     , m_cue(false)
     , m_cue_filename(_T(""))
     , m_cue_index(0)
     , m_cover(_T(""))
+    , m_bYoutubeDL(false)
+    , m_ydlSourceURL(_T(""))
+    , m_useragent(_T(""))
     , m_ydl_subs()
     , inlineEditMaxWidth(0)
 {
@@ -83,12 +84,13 @@ CPlaylistItem& CPlaylistItem::operator=(const CPlaylistItem& pli)
         m_country = pli.m_country;
         m_posNextShuffle = pli.m_posNextShuffle;
         m_posPrevShuffle = pli.m_posPrevShuffle;
-        m_bYoutubeDL = pli.m_bYoutubeDL;
-        m_ydlSourceURL = pli.m_ydlSourceURL;
         m_cue = pli.m_cue;
         m_cue_filename = pli.m_cue_filename;
         m_cue_index = pli.m_cue_index;
         m_cover = pli.m_cover;
+        m_bYoutubeDL = pli.m_bYoutubeDL;
+        m_ydlSourceURL = pli.m_ydlSourceURL;
+        m_useragent = pli.m_useragent;
         m_ydl_subs.RemoveAll();
         m_ydl_subs.AddHeadList(&pli.m_ydl_subs);
     }
@@ -112,7 +114,8 @@ CString CPlaylistItem::GetLabel(int i)
     CString str;
 
     if (i == 0) {
-        if (!m_label.IsEmpty()) {
+        ASSERT(m_label);
+        if (m_label && !m_label.IsEmpty()) {
             str = m_label;
         } else if (!m_fns.IsEmpty()) {
             str = PathUtils::StripPathOrUrl(m_fns.GetHead());
@@ -154,7 +157,7 @@ void CPlaylistItem::AutoLoadFiles()
 
     CString fn = m_fns.GetHead();
 
-    if (s.fAutoloadAudio && !PathUtils::IsURL(fn)) {
+    if (s.fAutoloadAudio && !PathUtils::IsURL(fn) && (s.fEnableAudioSwitcher || s.SelectedAudioRenderer() != AUDRNDT_INTERNAL && s.SelectedAudioRenderer() != AUDRNDT_MPC)) {
         int i = fn.ReverseFind('.');
         if (i > 0) {
             const CMediaFormats& mf = s.m_Formats;
@@ -451,6 +454,16 @@ void CPlaylist::SetShuffle(bool bEnable)
         m_posHeadShuffle = m_posTailShuffle = nullptr;
         m_nShuffledListSize = 0;
     }
+}
+
+CPlaylistIDs CPlaylist::GetIDs() {
+    CPlaylistIDs ids;
+    POSITION pos = GetHeadPosition();
+    for (size_t i = 0; pos; i++, GetNext(pos)) {
+        CPlaylistItem& pli = GetAt(pos);
+        ids.push_back(pli.m_id);
+    }
+    return ids;
 }
 
 // This will reshuffle if the shuffled list size

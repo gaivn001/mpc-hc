@@ -27,6 +27,7 @@
 #include "PPageSubStyle.h"
 #include "../Subtitles/RTS.h"
 #include "CMPCTheme.h"
+#include "CMPCThemePropertySheet.h"
 
 // CPlayerSubresyncBar
 
@@ -61,13 +62,14 @@ BOOL CPlayerSubresyncBar::Create(CWnd* pParentWnd, UINT defDockBarID, CCritSec* 
 
     m_list.CreateEx(
         WS_EX_DLGMODALFRAME | WS_EX_CLIENTEDGE,
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA /*|LVS_SHOWSELALWAYS*/ | LVS_AUTOARRANGE | LVS_NOSORTHEADER,
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_TABSTOP | LVS_REPORT | LVS_OWNERDATA /*|LVS_SHOWSELALWAYS*/ | LVS_AUTOARRANGE | LVS_NOSORTHEADER,
         CRect(0, 0, 100, 100), this, IDC_SUBRESYNCLIST);
 
     ScaleFont();
 
     //m_list.SetExtendedStyle(m_list.GetExtendedStyle() | LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
     m_list.setAdditionalStyles(LVS_EX_FULLROWSELECT | LVS_EX_DOUBLEBUFFER);
+    m_list.setAdditionalStyles(WS_CLIPCHILDREN, false);
     m_list.setColorInterface(this);
     m_strYes = m_strYesMenu = ResStr(IDS_SUBRESYNC_YES);
     m_strNo = m_strNoMenu = ResStr(IDS_SUBRESYNC_NO);
@@ -95,6 +97,11 @@ BOOL CPlayerSubresyncBar::PreTranslateMessage(MSG* pMsg)
             return TRUE;
         }
     }
+
+    if (pMsg->message == WM_LBUTTONDOWN && pMsg->hwnd == m_list.m_hWnd) {
+        bHadFocusBeforeClick = (GetFocus() == &m_list);
+    } 
+
 
     return __super::PreTranslateMessage(pMsg);
 }
@@ -810,8 +817,12 @@ void CPlayerSubresyncBar::OnDolabeleditList(NMHDR* pNMHDR, LRESULT* pResult)
 {
     LV_DISPINFO* pDispInfo = (LV_DISPINFO*)pNMHDR;
     LV_ITEM* pItem = &pDispInfo->item;
-
     *pResult = FALSE;
+
+    if (!bHadFocusBeforeClick) {
+        *pResult = TRUE;
+        return;
+    }
 
     if (pItem->iItem >= 0) {
         if ((pItem->iSubItem == COL_START || pItem->iSubItem == COL_END || pItem->iSubItem == COL_TEXT
@@ -946,7 +957,7 @@ void CPlayerSubresyncBar::OnRclickList(NMHDR* pNMHDR, LRESULT* pResult)
         CStringArray actors;
         CStringArray effects;
 
-        CMenu m;
+        CMPCThemeMenu m;
         m.CreatePopupMenu();
 
         if (m_mode == VOBSUB || m_mode == TEXTSUB) {
@@ -1071,7 +1082,10 @@ void CPlayerSubresyncBar::OnRclickList(NMHDR* pNMHDR, LRESULT* pResult)
         CPoint p = lpnmlv->ptAction;
         ::MapWindowPoints(pNMHDR->hwndFrom, HWND_DESKTOP, &p, 1);
 
-        UINT id = m.TrackPopupMenu(TPM_LEFTBUTTON | TPM_RETURNCMD, p.x, p.y, this);
+        if (AppNeedsThemedControls()) {
+            m.fulfillThemeReqs();
+        }
+        UINT id = m.TrackPopupMenu(TPM_LEFTBUTTON | TPM_RETURNCMD, p.x, p.y, m_pMainFrame);
 
         bool bNeedsUpdate = false;
 
@@ -1201,7 +1215,8 @@ void CPlayerSubresyncBar::OnRclickList(NMHDR* pNMHDR, LRESULT* pResult)
                             }
                         }
 
-                        CPropertySheet dlg(ResStr(IDS_SUBTITLES_STYLES_CAPTION), this, iSelPage);
+                        CMPCThemePropertySheet dlg(ResStr(IDS_SUBTITLES_STYLES_CAPTION), this, iSelPage);
+
                         for (size_t i = 0, l = pages.GetCount(); i < l; i++) {
                             dlg.AddPage(pages[i]);
                         }
@@ -1362,70 +1377,72 @@ void CPlayerSubresyncBar::GetCustomGridColors(int nItem, COLORREF& horzGridColor
 
 void CPlayerSubresyncBar::OnCustomdrawList(NMHDR* pNMHDR, LRESULT* pResult)
 {
-    NMLVCUSTOMDRAW* pLVCD = reinterpret_cast<NMLVCUSTOMDRAW*>(pNMHDR);
-
+    //this custom draw is used only in classic mode
     *pResult = CDRF_DODEFAULT;
+    if (!AppNeedsThemedControls()) {
+        NMLVCUSTOMDRAW* pLVCD = reinterpret_cast<NMLVCUSTOMDRAW*>(pNMHDR);
 
-    if (CDDS_PREPAINT == pLVCD->nmcd.dwDrawStage) {
-        DoCustomPrePaint();
-        *pResult = CDRF_NOTIFYPOSTPAINT | CDRF_NOTIFYITEMDRAW;
-    } else if (CDDS_ITEMPREPAINT == pLVCD->nmcd.dwDrawStage) {
-        pLVCD->nmcd.uItemState &= ~CDIS_FOCUS;
+        if (CDDS_PREPAINT == pLVCD->nmcd.dwDrawStage) {
+            DoCustomPrePaint();
+            *pResult = CDRF_NOTIFYPOSTPAINT | CDRF_NOTIFYITEMDRAW;
+        } else if (CDDS_ITEMPREPAINT == pLVCD->nmcd.dwDrawStage) {
+            pLVCD->nmcd.uItemState &= ~CDIS_FOCUS;
 
-        *pResult = CDRF_NOTIFYPOSTPAINT | CDRF_NOTIFYSUBITEMDRAW;
-    } else if ((CDDS_ITEMPREPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage) {
-        bool ignore;
-        GetCustomTextColors(pLVCD->nmcd.dwItemSpec, pLVCD->iSubItem, pLVCD->clrText, pLVCD->clrTextBk, ignore);
-        *pResult = CDRF_NOTIFYPOSTPAINT;
-    } else if ((CDDS_ITEMPOSTPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage) {
-        //      *pResult = CDRF_DODEFAULT;
-    } else if (CDDS_ITEMPOSTPAINT == pLVCD->nmcd.dwDrawStage) {
-        int nItem = static_cast<int>(pLVCD->nmcd.dwItemSpec);
+            *pResult = CDRF_NOTIFYPOSTPAINT | CDRF_NOTIFYSUBITEMDRAW;
+        } else if ((CDDS_ITEMPREPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage) {
+            bool ignore;
+            GetCustomTextColors(pLVCD->nmcd.dwItemSpec, pLVCD->iSubItem, pLVCD->clrText, pLVCD->clrTextBk, ignore);
+            *pResult = CDRF_NOTIFYPOSTPAINT;
+        } else if ((CDDS_ITEMPOSTPAINT | CDDS_SUBITEM) == pLVCD->nmcd.dwDrawStage) {
+            //      *pResult = CDRF_DODEFAULT;
+        } else if (CDDS_ITEMPOSTPAINT == pLVCD->nmcd.dwDrawStage) {
+            int nItem = static_cast<int>(pLVCD->nmcd.dwItemSpec);
 
-        LVITEM rItem;
-        ZeroMemory(&rItem, sizeof(LVITEM));
-        rItem.mask  = LVIF_IMAGE | LVIF_STATE;
-        rItem.iItem = nItem;
-        rItem.stateMask = LVIS_SELECTED;
-        m_list.GetItem(&rItem);
-
-        {
-            CDC* pDC = CDC::FromHandle(pLVCD->nmcd.hdc);
-            COLORREF horzGridColor, vertGridColor;
-            GetCustomGridColors(nItem, horzGridColor, vertGridColor);
-
-            CRect rcItem;
-            m_list.GetItemRect(nItem, &rcItem, LVIR_BOUNDS);
+            LVITEM rItem;
+            ZeroMemory(&rItem, sizeof(LVITEM));
+            rItem.mask = LVIF_IMAGE | LVIF_STATE;
+            rItem.iItem = nItem;
+            rItem.stateMask = LVIS_SELECTED;
+            m_list.GetItem(&rItem);
 
             {
-                CPen p(PS_INSIDEFRAME, 1, horzGridColor);
-                CPen* old = pDC->SelectObject(&p);
-                pDC->MoveTo(CPoint(rcItem.left, rcItem.bottom - 1));
-                pDC->LineTo(CPoint(rcItem.right, rcItem.bottom - 1));
-                pDC->SelectObject(old);
-            }
+                CDC* pDC = CDC::FromHandle(pLVCD->nmcd.hdc);
+                COLORREF horzGridColor, vertGridColor;
+                GetCustomGridColors(nItem, horzGridColor, vertGridColor);
 
-            {
-                CPen p(PS_INSIDEFRAME, 1, vertGridColor);
-                CPen* old = pDC->SelectObject(&p);
+                CRect rcItem;
+                m_list.GetItemRect(nItem, &rcItem, LVIR_BOUNDS);
 
-                CHeaderCtrl* pHeader = (CHeaderCtrl*)m_list.GetDlgItem(0);
-                int nColumnCount = pHeader->GetItemCount();
-
-                // Get the column offset
-                int offset = rcItem.left;
-                for (int i = 0; i < nColumnCount; i++) {
-                    offset += m_list.GetColumnWidth(i);
-                    pDC->MoveTo(CPoint(offset, rcItem.top));
-                    pDC->LineTo(CPoint(offset, rcItem.bottom));
+                {
+                    CPen p(PS_INSIDEFRAME, 1, horzGridColor);
+                    CPen* old = pDC->SelectObject(&p);
+                    pDC->MoveTo(CPoint(rcItem.left, rcItem.bottom - 1));
+                    pDC->LineTo(CPoint(rcItem.right, rcItem.bottom - 1));
+                    pDC->SelectObject(old);
                 }
 
-                pDC->SelectObject(old);
-            }
+                {
+                    CPen p(PS_INSIDEFRAME, 1, vertGridColor);
+                    CPen* old = pDC->SelectObject(&p);
 
-            *pResult = CDRF_SKIPDEFAULT;
+                    CHeaderCtrl* pHeader = (CHeaderCtrl*)m_list.GetDlgItem(0);
+                    int nColumnCount = pHeader->GetItemCount();
+
+                    // Get the column offset
+                    int offset = rcItem.left;
+                    for (int i = 0; i < nColumnCount; i++) {
+                        offset += m_list.GetColumnWidth(i);
+                        pDC->MoveTo(CPoint(offset, rcItem.top));
+                        pDC->LineTo(CPoint(offset, rcItem.bottom));
+                    }
+
+                    pDC->SelectObject(old);
+                }
+
+                *pResult = CDRF_SKIPDEFAULT;
+            }
+        } else if (CDDS_POSTPAINT == pLVCD->nmcd.dwDrawStage) {
         }
-    } else if (CDDS_POSTPAINT == pLVCD->nmcd.dwDrawStage) {
     }
 }
 
@@ -1556,5 +1573,11 @@ bool CPlayerSubresyncBar::ShiftSubtitle(int nItem, long lValue, REFERENCE_TIME& 
 
 bool CPlayerSubresyncBar::SaveToDisk()
 {
-    return m_sts.SaveAs(m_sts.m_path, m_sts.m_subtitleType);
+    bool ret = false;
+    try {
+        ret = m_sts.SaveAs(m_sts.m_path, m_sts.m_subtitleType);
+    } catch (...) {
+        ASSERT(false);
+    }
+    return ret;
 }

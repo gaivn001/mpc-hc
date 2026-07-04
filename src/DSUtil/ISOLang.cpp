@@ -87,8 +87,8 @@ namespace
         { "Bini", "bin", "" },
         { "Bislama", "bis", "bi" },
         { "Blin", "byn", "" },
-        { "Bokmål", "nob", "nb",                     MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
-        { "Bokmal", "nob", "nb",                     MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
+        { "Bokmål", "nob", "nb",                     MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL), SORT_DEFAULT) },
+        { "Bokmal", "nob", "nb",                     MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL), SORT_DEFAULT) },
         { "Bosnian", "bos", "bs" },
         { "Braj", "bra", "" },
         { "Breton", "bre", "br",                     MAKELCID(MAKELANGID(LANG_BRETON, SUBLANG_DEFAULT), SORT_DEFAULT) },
@@ -171,6 +171,7 @@ namespace
         { "Fanti", "fat", "" },
         { "Faroese", "fao", "fo",                    MAKELCID(MAKELANGID(LANG_FAEROESE, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Fijian", "fij", "fj" },
+        { "Filipino", "fil", "",                     MAKELCID(MAKELANGID(LANG_FILIPINO, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Finnish", "fin", "fi",                    MAKELCID(MAKELANGID(LANG_FINNISH, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Finno-Ugrian", "fiu", "" },
         { "Flemish", "dut", "nl",                    MAKELCID(MAKELANGID(LANG_DUTCH, SUBLANG_DEFAULT), SORT_DEFAULT) },
@@ -213,6 +214,7 @@ namespace
         { "Haitian", "hat", "ht" },
         { "Hausa", "hau", "ha",                      MAKELCID(MAKELANGID(LANG_HAUSA, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Hawaiian", "haw", "" },
+        { "Hearing impaired", "sdh", "hi" },
         { "Hebrew", "heb", "he",                     MAKELCID(MAKELANGID(LANG_HEBREW, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Herero", "her", "hz" },
         { "Hiligaynon", "hil", "" },
@@ -369,16 +371,16 @@ namespace
         { "North American Indian", "nai", "" },
         { "North Ndebele", "nde", "nd" },
         { "Northern Sami", "sme", "se" },
-        { "Norwegian", "nob", "nb",                  MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
-        { "Norwegian", "nno", "nn",                  MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Norwegian", "nor", "no",                  MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
+        { "Norwegian", "nob", "nb",                  MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_BOKMAL), SORT_DEFAULT) },
+        { "Norwegian", "nno", "nn",                  MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_NYNORSK), SORT_DEFAULT) },
         { "Nubian languages", "nub", "" },
         { "Nyamwezi", "nym", "" },
         { "Nyanja", "nya", "ny" },
         { "Chichewa", "nya", "ny" },
         { "Chewa", "nya", "ny" },
         { "Nyankole", "nyn", "" },
-        { "Nynorsk", "nno", "nn",                    MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
+        { "Nynorsk", "nno", "nn",                    MAKELCID(MAKELANGID(LANG_NORWEGIAN, SUBLANG_NORWEGIAN_NYNORSK), SORT_DEFAULT) },
         { "Nyoro", "nyo", "" },
         { "Nzima", "nzi", "" },
         { "Occitan", "oci", "oc",                    MAKELCID(MAKELANGID(LANG_OCCITAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
@@ -395,7 +397,7 @@ namespace
         { "Pali", "pli", "pi" },
         { "Pampanga", "pam", "" },
         { "Pangasinan", "pag", "" },
-        { "Panjabi", "pan", "pa" },
+        { "Punjabi", "pan", "pa",                    MAKELCID(MAKELANGID(LANG_PUNJABI, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Papiamento", "pap", "" },
         { "Papuan (Other)", "paa", "" },
         { "Persian", "per", "fa",                    MAKELCID(MAKELANGID(LANG_PERSIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
@@ -412,6 +414,7 @@ namespace
         { "Mozambican Portuguese", "pom", "pm" }, // Custom codes compatible with OpenSubtitles database
         { "Prakrit languages", "pra", "" },
         { "Provençal, Old (to 1500)", "pro", "" },
+        { "Dari", "prs", "pr" },
         { "Pushto", "pus", "ps" },
         { "Quechua", "que", "qu",                MAKELCID(MAKELANGID(LANG_QUECHUA, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Raeto-Romance", "roh", "rm" },
@@ -432,15 +435,15 @@ namespace
         { "Sandawe", "sad", "" },
         { "Sango", "sag", "sg" },
         { "Sanskrit", "san", "sa",               MAKELCID(MAKELANGID(LANG_SANSKRIT, SUBLANG_DEFAULT), SORT_DEFAULT) },
-        { "Santali", "sat", "" },
+        { "Santali", "sat", "sx" },
         { "Sardinian", "srd", "sc" },
         { "Sasak", "sas", "" },
         { "Scots", "sco", "" },
         { "Scottish Gaelic", "gla", "gd",        MAKELCID(MAKELANGID(LANG_GALICIAN, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Selkup", "sel", "" },
         { "Semitic (Other)", "sem", "" },
-        { "Serbian", "scc", "sr",                MAKELCID(LANG_SERBIAN_NEUTRAL, SORT_DEFAULT) },
-        { "Serbian", "srp", "sr",                MAKELCID(LANG_SERBIAN_NEUTRAL, SORT_DEFAULT) },
+        { "Serbian", "scc", "sr",                MAKELCID(MAKELANGID(LANG_SERBIAN, SUBLANG_SERBIAN_SERBIA_CYRILLIC), SORT_DEFAULT) },
+        { "Serbian", "srp", "sr",                MAKELCID(MAKELANGID(LANG_SERBIAN_NEUTRAL, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Serer", "srr", "" },
         { "Shan", "shn", "" },
         { "Shona", "sna", "sn" },
@@ -470,6 +473,8 @@ namespace
         { "Southern Sami", "sma", "" },
         { "Spanish", "spa", "es",                MAKELCID(MAKELANGID(LANG_SPANISH, SUBLANG_DEFAULT), SORT_DEFAULT) },
         { "Castilian", "spa", "es",              MAKELCID(MAKELANGID(LANG_SPANISH, SUBLANG_DEFAULT), SORT_DEFAULT) },
+        { "Selepet", "spl", "ea", },
+        { "Sanapana", "spn", "sp" },
         { "Sukuma", "suk", "" },
         { "Sumerian", "sux", "" },
         { "Sundanese", "sun", "su" },
@@ -499,6 +504,7 @@ namespace
         { "Tok Pisin", "tpi", "" },
         { "Tokelau", "tkl", "" },
         { "Tonga (Nyasa)", "tog", "" },
+        { "Toki Pona", "tok", "tp" },
         { "Tonga (Tonga Islands)", "ton", "to" },
         { "Tsimshian", "tsi", "" },
         { "Tsonga", "tso", "ts" },
@@ -623,7 +629,22 @@ CString ISOLang::ISO639XToLanguage(LPCSTR code)
                 lang.Empty();
             }
             break;
+        case 5:
+            lang = code;
+            if (_wcsicmp(lang, L"pt-BR") == 0) {
+                lang = L"Portuguese (Brazil)";
+            } else if (_wcsicmp(lang, L"pt-PT") == 0) {
+                lang = L"Portuguese";
+            } else if (_wcsicmp(lang, L"zh-CN") == 0) {
+                lang = L"Chinese (Simplified)";
+            } else if (_wcsicmp(lang, L"zh-TW") == 0) {
+                lang = L"Chinese (Traditional)";
+            } else {
+                ASSERT(FALSE);
+            }
+            break;
         default:
+            lang = code;
             ASSERT(FALSE);
     }
 
@@ -638,6 +659,16 @@ CString ISOLang::LCIDToLanguage(LCID lcid)
         }
     }
     return _T("");
+}
+
+CString ISOLang::LCIDToISO6392(LCID lcid)
+{
+    for (size_t i = 0, cnt = _countof(s_isolangs); i < cnt; i++) {
+        if (lcid == s_isolangs[i].lcid) {
+            return CString(s_isolangs[i].iso6392);
+        }
+    }
+    return _T("unk");
 }
 
 LCID ISOLang::ISO6391ToLcid(LPCSTR code)

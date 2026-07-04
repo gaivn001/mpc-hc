@@ -43,10 +43,17 @@
 #include <ksproxy.h>
 #include <mpconfig.h>
 #include <mvrInterfaces.h>
+#include "../src/thirdparty/LAVFilters/src/include/IURLSourceFilterLAV.h"
+#include "Logger.h"
 
 #include <initguid.h>
 #include "moreuuids.h"
 #include <dmodshow.h>
+
+#if !TRACE_GRAPH_BUILD
+#undef TRACE
+#define TRACE(...)
+#endif
 
 //
 // CFGManager
@@ -54,8 +61,8 @@
 
 class CNullAudioRenderer;
 
-CFGManager::CFGManager(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview)
-    : CUnknown(pName, pUnk)
+CFGManager::CFGManager(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd, bool IsPreview)
+    : CUnknown(pClassName, nullptr)
     , m_dwRegister(0)
 	, m_hWnd(hWnd)
 	, m_bIsPreview(IsPreview)
@@ -66,6 +73,10 @@ CFGManager::CFGManager(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview)
     , m_transform()
     , m_override()
     , m_deadends()
+    , m_aborted(false)
+    , m_useragent()
+    , m_referrer()
+    , m_input(pInputFileURL)
 {
     m_pUnkInner.CoCreateInstance(CLSID_FilterGraph, GetOwner());
     m_pFM.CoCreateInstance(CLSID_FilterMapper2);
@@ -187,6 +198,33 @@ bool CFGManager::CheckBytes(HANDLE hFile, CString chkbytes)
     }
 
     return sl.IsEmpty();
+}
+
+bool CFGManager::HasFilterOverride(CLSID clsid)
+{
+    POSITION pos = m_override.GetHeadPosition();
+    while (pos) {
+        CFGFilter* pFGF = m_transform.GetNext(pos);
+        if (pFGF->GetCLSID() == clsid) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CFGManager::HasFilterOverride(CStringW DisplayName)
+{
+    POSITION pos = m_override.GetHeadPosition();
+    while (pos) {
+        CFGFilter* pFGF = m_transform.GetNext(pos);
+        if (pFGF->GetCLSID() == CLSID_NULL) {
+            CFGFilterRegistry* pFGFR = dynamic_cast<CFGFilterRegistry*>(pFGF);
+            if (pFGFR && pFGFR->GetDisplayName().CompareNoCase(DisplayName) == 0) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 CFGFilter* LookupFilterRegistry(const GUID& guid, CAtlList<CFGFilter*>& list, UINT64 fallback_merit = MERIT64_DO_USE)
@@ -393,6 +431,21 @@ HRESULT CFGManager::EnumSourceFilters(LPCWSTR lpcwstrFileName, CFGFilterList& fl
                 fl.Insert(pFGF, 7);
             }
         }
+
+        // preferred external filters
+        if (ext == L".avs" || ext == L".vpy") {
+            POSITION pos = m_override.GetHeadPosition();
+            while (pos) {
+                CFGFilter* pFGF = m_override.GetNext(pos);
+                if (pFGF->GetMerit() >= MERIT64_ABOVE_DSHOW) {
+                    if (pFGF->GetCLSID() == GUIDFromCString(L"{7D3BBD5A-880D-4A30-A2D1-7B8C2741AFEF}")) { // MPC Script Source
+                        if (ext == L".avs" || ext == L".vpy") {
+                            fl.Insert(pFGF, 0, false, false);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (hFile != INVALID_HANDLE_VALUE) {
@@ -408,7 +461,20 @@ HRESULT CFGManager::EnumSourceFilters(LPCWSTR lpcwstrFileName, CFGFilterList& fl
 
 HRESULT CFGManager::AddSourceFilter(CFGFilter* pFGF, LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrFilterName, IBaseFilter** ppBF)
 {
-    TRACE(_T("FGM: AddSourceFilter trying '%s'\n"), CStringFromGUID(pFGF->GetCLSID()).GetString());
+    const CAppSettings& s = AfxGetAppSettings();
+
+    CLSID clsid = pFGF->GetCLSID();
+    CString filtername;
+    if (lpcwstrFilterName) {
+        filtername = lpcwstrFilterName;
+    }
+    if (filtername.IsEmpty()) {
+        filtername = CStringFromGUID(clsid).GetString();
+    }
+    TRACE(_T("FGM: AddSourceFilter trying '%s'\n"), filtername);
+    if (USE_GRAPH_LOGGER(s)) {
+        GRAPH_LOG(L"AddSourceFilter: trying %s", filtername);
+    }
 
     CheckPointer(lpcwstrFileName, E_POINTER);
     CheckPointer(ppBF, E_POINTER);
@@ -428,10 +494,10 @@ HRESULT CFGManager::AddSourceFilter(CFGFilter* pFGF, LPCWSTR lpcwstrFileName, LP
         return E_NOINTERFACE;
     }
 
-    if (pFGF->GetCLSID() == __uuidof(CRARFileSource) && m_bIsPreview && m_entryRFS.GetLength() > 0) {
+    if (clsid == __uuidof(CRARFileSource) && m_entryRFS.GetLength() > 0) {
         CComPtr<CRARFileSource> rfs = static_cast<CRARFileSource*>(pBF.p);
-        std::wstring previewFileEntry(m_entryRFS.GetBuffer());
-        rfs->SetPreviewFile(previewFileEntry);
+        std::wstring preselectedRarFileEntry(m_entryRFS.GetBuffer());
+        rfs->SetPreselectedRarFileEntry(preselectedRarFileEntry);
     }
 
     if (FAILED(hr = AddFilter(pBF, lpcwstrFilterName))) {
@@ -439,43 +505,63 @@ HRESULT CFGManager::AddSourceFilter(CFGFilter* pFGF, LPCWSTR lpcwstrFileName, LP
     }
 
     const AM_MEDIA_TYPE* pmt = nullptr;
-
-    CMediaType mt;
-    const CAtlList<GUID>& types = pFGF->GetTypes();
-    if (types.GetCount() == 2 && (types.GetHead() != GUID_NULL || types.GetTail() != GUID_NULL)) {
-        mt.majortype = types.GetHead();
-        mt.subtype = types.GetTail();
-        pmt = &mt;
-    }
-
-    // sometimes looping with AviSynth
-    if (FAILED(hr = pFSF->Load(lpcwstrFileName, pmt))) {
-        RemoveFilter(pBF);
-        return hr;
-    }
-
-    // doh :P
-    BeginEnumMediaTypes(GetFirstPin(pBF, PINDIR_OUTPUT), pEMT, pmt2) {
-        static const GUID guid1 =
-        { 0x640999A0, 0xA946, 0x11D0, { 0xA5, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-        static const GUID guid2 =
-        { 0x640999A1, 0xA946, 0x11D0, { 0xA5, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } };
-        static const GUID guid3 =
-        { 0xD51BD5AE, 0x7548, 0x11CF, { 0xA5, 0x20, 0x00, 0x80, 0xC7, 0x7E, 0xF5, 0x8A } };
-
-        if (pmt2->subtype == guid1 || pmt2->subtype == guid2 || pmt2->subtype == guid3) {
-            RemoveFilter(pBF);
-            pFGF = DEBUG_NEW CFGFilterRegistry(CLSID_NetShowSource);
-            hr = AddSourceFilter(pFGF, lpcwstrFileName, lpcwstrFilterName, ppBF);
-            delete pFGF;
-            return hr;
+    if (clsid == GUID_LAVSplitterSource) {
+        CComQIPtr<IURLSourceFilterLAV> pSFL = pBF;
+        if (pSFL && (!m_useragent.IsEmpty() || !m_referrer.IsEmpty())) {
+            // ToDo: set strings
+            hr = pSFL->LoadURL(lpcwstrFileName, m_useragent, m_referrer);
+            if (FAILED(hr)) {
+                RemoveFilter(pBF);
+                return hr;
+            }
+        } else {
+            hr = pFSF->Load(lpcwstrFileName, pmt);
+            if (FAILED(hr)) {
+                RemoveFilter(pBF);
+                return hr;
+            }
         }
+    } else {
+        CMediaType mt;
+        const CAtlList<GUID>& types = pFGF->GetTypes();
+        if (types.GetCount() == 2 && (types.GetHead() != GUID_NULL || types.GetTail() != GUID_NULL)) {
+            mt.majortype = types.GetHead();
+            mt.subtype = types.GetTail();
+            pmt = &mt;
+        }
+        
+        hr = pFSF->Load(lpcwstrFileName, pmt);
+        if (FAILED(hr) || m_aborted) { // sometimes looping with AviSynth
+            RemoveFilter(pBF);
+            return m_aborted ? E_ABORT : hr;
+        }
+
+        BeginEnumMediaTypes(GetFirstPin(pBF, PINDIR_OUTPUT), pEMT, pmt2) {
+            static const GUID guid1 =
+            { 0x640999A0, 0xA946, 0x11D0, { 0xA5, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } }; // ASX file Parser
+            static const GUID guid2 =
+            { 0x640999A1, 0xA946, 0x11D0, { 0xA5, 0x20, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } }; // ASX v.2 file Parser
+            static const GUID guid3 =
+            { 0xD51BD5AE, 0x7548, 0x11CF, { 0xA5, 0x20, 0x00, 0x80, 0xC7, 0x7E, 0xF5, 0x8A } }; // XML Playlist
+
+            if (pmt2->subtype == guid1 || pmt2->subtype == guid2 || pmt2->subtype == guid3) {
+                RemoveFilter(pBF);
+                pFGF = DEBUG_NEW CFGFilterRegistry(CLSID_NetShowSource);
+                hr = AddSourceFilter(pFGF, lpcwstrFileName, lpcwstrFilterName, ppBF);
+                delete pFGF;
+                return hr;
+            }
+        }
+        EndEnumMediaTypes(pmt2);
     }
-    EndEnumMediaTypes(pmt2);
 
     *ppBF = pBF.Detach();
 
     m_pUnks.AddTailList(&pUnks);
+
+    if (USE_GRAPH_LOGGER(s)) {
+        GRAPH_LOG(L"AddSourceFilter: success");
+    }
 
     return S_OK;
 }
@@ -607,6 +693,11 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
 
     CheckPointer(pPinOut, E_POINTER);
 
+    if (m_aborted) {
+        return E_ABORT;
+    }
+
+    const CAppSettings& s = AfxGetAppSettings();
     HRESULT hr;
 
     if (S_OK != IsPinDirection(pPinOut, PINDIR_OUTPUT)
@@ -675,6 +766,14 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
 
     CComPtr<IBaseFilter> pFilterPinOut = GetFilterFromPin(pPinOut);
     CLSID clsid_pinout = GetCLSID(pFilterPinOut);
+    CFilterInfo fi;
+    CString filtername_pinout;
+    if (SUCCEEDED(pFilterPinOut->QueryFilterInfo(&fi))) {
+        filtername_pinout = fi.achName;
+    }
+    if (filtername_pinout.IsEmpty()) {
+        filtername_pinout = CLSIDToString(clsid_pinout);
+    }
 
     {
         CInterfaceList<IBaseFilter> pBFs;
@@ -714,13 +813,14 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
 
     // 4. Look up filters in the registry
 
+    bool optional_pin = false;
     {
-        // workaround for Cyberlink video decoder, which can have an unwanted output pin
-        if (clsid_pinout == GUIDFromCString(_T("{F8FC6C1F-DE81-41A8-90FF-0316FDD439FD}"))) {
-            CPinInfo infoPinOut;
-            if (SUCCEEDED(pPinOut->QueryPinInfo(&infoPinOut))) {
-                if (CString(infoPinOut.achName) == L"~Encode Out") {
-                    // ignore this pin
+        CPinInfo infoPinOut;
+        if (SUCCEEDED(pPinOut->QueryPinInfo(&infoPinOut))) {
+            if (infoPinOut.achName[0] == L'~') {
+                optional_pin = true;
+                // workaround for Cyberlink video decoder, which can have an unwanted pin "~Encode Out"
+                if (clsid_pinout == GUIDFromCString(_T("{F8FC6C1F-DE81-41A8-90FF-0316FDD439FD}"))) {
                     return S_OK;
                 }
             }
@@ -734,6 +834,9 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
         POSITION pos = m_transform.GetHeadPosition();
         while (pos) {
             CFGFilter* pFGF = m_transform.GetNext(pos);
+#if !WIN64
+            if (pFGF != (CFGFilter*)0x3) // invalid pointer value, weird x86 bug
+#endif
             if (pFGF->GetMerit() < MERIT64_DO_USE || pFGF->CheckTypes(types, false)) {
                 fl.Insert(pFGF, 0, pFGF->CheckTypes(types, true), false);
             }
@@ -774,6 +877,10 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
 
         pos = fl.GetHeadPosition();
         while (pos) {
+            if (m_aborted) {
+                return E_ABORT;
+            }
+
             CFGFilter* pFGF = fl.GetNext(pos);
 
             // avoid pointless connection attempts
@@ -815,24 +922,31 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
                 filtername = CLSIDToString(candidate);
             }
             TRACE(_T("FGM: Connecting '%s'\n"), filtername);
+            if (USE_GRAPH_LOGGER(s)) {
+                GRAPH_LOG(L"Trying %s", filtername);
+            }
 
             CComPtr<IBaseFilter> pBF;
             CInterfaceList<IUnknown, &IID_IUnknown> pUnks;
-            if (FAILED(pFGF->Create(&pBF, pUnks))) {
+            hr = pFGF->Create(&pBF, pUnks);
+            if (FAILED(hr)) {
                 TRACE(_T("FGM: Filter creation failed\n"));
+                if (USE_GRAPH_LOGGER(s)) {
+                    GRAPH_LOG(L"Filter creation failed");
+                }
                 if (!m_bIsCapture) {
                     // Check if selected video renderer fails to load
                     CLSID filter = pFGF->GetCLSID();
                     if (filter == CLSID_MPCVRAllocatorPresenter || filter == CLSID_madVRAllocatorPresenter || filter == CLSID_DXRAllocatorPresenter) {
                         if (IDYES == AfxMessageBox(_T("The selected video renderer has failed to load.\n\nThe player will now fallback to using a basic video renderer, which has reduced performance and quality. Subtitles may also fail to load.\n\nDo you want to change settings to use the default video renderer (EVR-CP/VMR9)? (player restart required)"), MB_ICONEXCLAMATION | MB_YESNO, 0)) {
-                            CAppSettings& s = AfxGetAppSettings();
-                            s.iDSVideoRendererType = IsCLSIDRegistered(CLSID_EnhancedVideoRenderer) ? VIDRNDT_DS_EVR_CUSTOM : VIDRNDT_DS_VMR9RENDERLESS;
+                            CAppSettings& s2 = AfxGetAppSettings();
+                            s2.iDSVideoRendererType = IsCLSIDRegistered(CLSID_EnhancedVideoRenderer) ? VIDRNDT_DS_EVR_CUSTOM : VIDRNDT_DS_VMR9RENDERLESS;
                         }
                     } else if (filter == CLSID_EVRAllocatorPresenter || filter == CLSID_VMR9AllocatorPresenter) {
                         if (IDYES == AfxMessageBox(_T("The selected video renderer has failed to load.\n\nThis problem is often caused by a bug in the graphics driver. Or you may be using a generic driver which has limited capabilities. It is recommended to update the graphics driver to solve this problem. A proper driver is required for optimal video playback performance and quality.\n\nThe player will now fallback to using a basic video renderer, which has reduced performance and quality. Subtitles may also fail to load.\n\nYou can select a different renderer here:\nOptions > playback > Output\n\nDo you want to use the basic video renderer by default?"), MB_ICONEXCLAMATION | MB_YESNO, 0)) {
-                            CAppSettings& s = AfxGetAppSettings();
-                            s.iDSVideoRendererType = IsCLSIDRegistered(CLSID_EnhancedVideoRenderer) ? VIDRNDT_DS_EVR : VIDRNDT_DS_VMR9WINDOWED;
-                            s.SetSubtitleRenderer(CAppSettings::SubtitleRenderer::VS_FILTER);
+                            CAppSettings& s2 = AfxGetAppSettings();
+                            s2.iDSVideoRendererType = IsCLSIDRegistered(CLSID_EnhancedVideoRenderer) ? VIDRNDT_DS_EVR : VIDRNDT_DS_VMR9WINDOWED;
+                            s2.SetSubtitleRenderer(CAppSettings::SubtitleRenderer::VS_FILTER);
                             // Disable DXVA in internal video decoder
                             CMPlayerCApp* pApp = AfxGetMyApp();
                             pApp->WriteProfileInt(IDS_R_INTERNAL_LAVVIDEO_HWACCEL, _T("HWAccel"), 0);
@@ -844,33 +958,12 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
 
             if (FAILED(hr = AddFilter(pBF, pFGF->GetName()))) {
                 TRACE(_T("FGM: Adding the filter failed\n"));
+                if (USE_GRAPH_LOGGER(s)) {
+                    GRAPH_LOG(L"Adding filter to graph failed");
+                }
                 pUnks.RemoveAll();
                 pBF.Release();
                 continue;
-            }
-
-            auto hookDirectXVideoDecoderService = [](CComQIPtr<IMFGetService> pMFGS) {
-                CComPtr<IDirectXVideoDecoderService> pDecoderService;
-                CComPtr<IDirect3DDeviceManager9>     pDeviceManager;
-                HANDLE                               hDevice = INVALID_HANDLE_VALUE;
-
-                if (SUCCEEDED(pMFGS->GetService(MR_VIDEO_ACCELERATION_SERVICE, IID_PPV_ARGS(&pDeviceManager)))
-                    && SUCCEEDED(pDeviceManager->OpenDeviceHandle(&hDevice))
-                    && SUCCEEDED(pDeviceManager->GetVideoService(hDevice, IID_PPV_ARGS(&pDecoderService)))) {
-                    HookDirectXVideoDecoderService(pDecoderService);
-                    pDeviceManager->CloseDeviceHandle(hDevice);
-                }
-                pDeviceManager.Release();
-                pDecoderService.Release();
-            };
-
-            if (!m_bIsPreview && !pMadVRAllocatorPresenter) {
-                if (CComQIPtr<IMFGetService> pMFGS = pBF) {
-                    // hook IDirectXVideoDecoderService to get DXVA status & logging;
-                    // why before ConnectFilterDirect() - some decoder, like ArcSoft & Cyberlink, init DXVA2 decoder while connect to the renderer ...
-                    // madVR crash on call ::GetService() before connect
-                    hookDirectXVideoDecoderService(pMFGS);
-                }
             }
 
             hr = ConnectFilterDirect(pPinOut, pBF, nullptr);
@@ -892,9 +985,16 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
             }
             */
             if (SUCCEEDED(hr)) {
-                TRACE(_T("FGM: Filter connected to %s\n"), CLSIDToString(clsid_pinout));
+                TRACE(_T("FGM: %s connected to %s\n"), filtername, filtername_pinout);
+                if (USE_GRAPH_LOGGER(s)) {
+                    GRAPH_LOG(L"%s connected to %s", filtername, filtername_pinout);
+                }
                 if (!IsStreamEnd(pBF)) {
                     fDeadEnd = false;
+                }
+
+                if (m_aborted) {
+                    return E_ABORT;
                 }
 
                 if (bContinueRender) {
@@ -929,6 +1029,10 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
                         m_pUnks.AddTail(pMB);
                     }
 
+                    if (CComQIPtr<IMFVideoMixerBitmap> pMFVMB = pBF) {
+                        m_pUnks.AddTail(pMFVMB);
+                    }
+
                     if (CComQIPtr<IMFGetService, &__uuidof(IMFGetService)> pMFGS = pBF) {
                         CComPtr<IMFVideoDisplayControl> pMFVDC;
                         CComPtr<IMFVideoMixerBitmap>    pMFMB;
@@ -945,25 +1049,17 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
                         if (SUCCEEDED(pMFGS->GetService(MR_VIDEO_MIXER_SERVICE, IID_PPV_ARGS(&pMFVP)))) {
                             m_pUnks.AddTail(pMFVP);
                         }
-
-                        //CComPtr<IMFWorkQueueServices> pMFWQS;
-                        //pMFGS->GetService (MF_WORKQUEUE_SERVICES, IID_PPV_ARGS(&pMFWQS));
-                        //pMFWQS->BeginRegisterPlatformWorkQueueWithMMCSS(
-
-                        if (!m_bIsPreview && pMadVRAllocatorPresenter) {
-                            // hook IDirectXVideoDecoderService to get DXVA status & logging;
-                            // madVR crash on call ::GetService() before connect - so set Hook after ConnectFilterDirect()
-                            hookDirectXVideoDecoderService(pMFGS);
-                        }
                     }
 
                     return hr;
                 }
             }
 
+            if (USE_GRAPH_LOGGER(s)) {
+                GRAPH_LOG(L"Can't connect");
+            }
             TRACE(_T("FGM: Failed to connect to %s\n"), CLSIDToString(clsid_pinout));
-            CPinInfo infoPinOut;
-            if (SUCCEEDED(pPinOut->QueryPinInfo(&infoPinOut))) {
+            if (infoPinOut.pFilter) {
                 TRACE(_T("FGM: Output pin name: %s\n"), infoPinOut.achName);
             }
             EXECUTE_ASSERT(SUCCEEDED(RemoveFilter(pBF)));
@@ -972,7 +1068,7 @@ HRESULT CFGManager::Connect(IPin* pPinOut, IPin* pPinIn, bool bContinueRender)
         }
     }
 
-    if (fDeadEnd) {
+    if (fDeadEnd && pPinOut && !optional_pin) {
         CAutoPtr<CStreamDeadEnd> psde(DEBUG_NEW CStreamDeadEnd());
         psde->AddTailList(&m_streampath);
         int skip = 0;
@@ -999,9 +1095,7 @@ STDMETHODIMP CFGManager::Render(IPin* pPinOut)
 }
 
 HRESULT CFGManager::RenderRFSFileEntry(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlayList, CStringW entryRFS){
-    if (m_bIsPreview) {
-        this->m_entryRFS = entryRFS;
-    }
+    this->m_entryRFS = entryRFS;
     return RenderFile(lpcwstrFileName, lpcwstrPlayList);
 }
 
@@ -1014,6 +1108,15 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
     TRACE(_T("CFGManager::RenderFile on thread: %lu\n"), GetCurrentThreadId());
     CAutoLock cAutoLock(this);
 
+    const CAppSettings& s = AfxGetAppSettings();
+    if (USE_GRAPH_LOGGER(s)) {
+        if (m_bIsPreview) {
+            GRAPH_LOG(L"Building filter graph (preview)");
+        } else {
+            GRAPH_LOG(L"Building filter graph");
+        }
+    }
+
     m_streampath.RemoveAll();
     m_deadends.RemoveAll();
 
@@ -1022,6 +1125,9 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
 
     CFGFilterList fl;
     if (FAILED(hr = EnumSourceFilters(lpcwstrFileName, fl))) {
+        if (USE_GRAPH_LOGGER(s)) {
+            GRAPH_LOG(L"Graph building failure: 0x%x", hr);
+        }
         return hr;
     }
 
@@ -1048,6 +1154,9 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
                 // insert null video renderer on next RenderFile call which is used for audio dubs
                 m_ignoreVideo = True;
                 TRACE(_T("CFGManager::RenderFile complete\n"));
+                if (USE_GRAPH_LOGGER(s)) {
+                    GRAPH_LOG(L"Graph completed successfully");
+                }
                 return hr;
             }
 
@@ -1055,6 +1164,10 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
             RemoveFilter(pBF);
 
             deadends.Append(m_deadends);
+
+            if (hr == E_ABORT) {
+                break;
+            }
         } else if (pFG->GetCLSID() == __uuidof(CRARFileSource) && HRESULT_FACILITY(hr) == FACILITY_ITF) {
             hrRFS = hr;
         }
@@ -1064,7 +1177,17 @@ STDMETHODIMP CFGManager::RenderFile(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrPlay
 
     // If RFS was part of the graph, return its error code instead of the last error code.
     // TODO: Improve filter error reporting to graph manager.
-    return hrRFS != S_OK ? hrRFS : hr;
+    HRESULT ret = hrRFS != S_OK ? hrRFS : hr;
+
+    if (USE_GRAPH_LOGGER(s)) {
+        if (SUCCEEDED(ret)) {
+            GRAPH_LOG(L"Graph completed successfully");
+        } else {
+            GRAPH_LOG(L"Graph building failure: 0x%x", hr);
+        }
+    }
+
+    return ret;
 }
 
 STDMETHODIMP CFGManager::AddSourceFilter(LPCWSTR lpcwstrFileName, LPCWSTR lpcwstrFilterName, IBaseFilter** ppFilter)
@@ -1106,8 +1229,13 @@ STDMETHODIMP CFGManager::Abort()
         return E_UNEXPECTED;
     }
 
-    // FIXME: this can hang
+    // When a filter (renderer) in the child thread (the graph thread) calls CreateWindow()
+    // then that call triggers an implicit call of SendMessage to the main window.
+    // This is a blocking call, meaning main thread must be able to process that window message.
+    // So we can not request a lock here when called from main thread since that would result in a deadlock.
     //CAutoLock cAutoLock(this);
+
+    m_aborted = true;
 
     return CComQIPtr<IFilterGraph2>(m_pUnkInner)->Abort();
 }
@@ -1224,6 +1352,10 @@ STDMETHODIMP CFGManager::ConnectFilter(IBaseFilter* pBF, IPin* pPinIn)
     CAutoLock cAutoLock(this);
 
     CheckPointer(pBF, E_POINTER);
+
+    if (m_aborted) {
+        return E_ABORT;
+    }
 
     if (pPinIn && S_OK != IsPinDirection(pPinIn, PINDIR_INPUT)) {
         return VFW_E_INVALID_DIRECTION;
@@ -1425,7 +1557,7 @@ STDMETHODIMP CFGManager::RemoveFromROT()
         return S_FALSE;
     }
 
-    CAutoLock cAutoLock(this);
+    //CAutoLock cAutoLock(this);
 
     HRESULT hr;
     CComPtr<IRunningObjectTable> pROT;
@@ -1700,6 +1832,13 @@ void CFGManagerCustom::InsertLAVSplitterSource(bool IsPreview)
     }
 #endif
 
+#if INTERNAL_SOURCEFILTER_APE
+    if (src[SRC_APE] || IsPreview) {
+        pFGLAVSplitterSource->m_extensions.AddTail(_T(".ape"));
+        pFGLAVSplitterSource->AddEnabledFormat("ape");
+    }
+#endif
+
 #if INTERNAL_SOURCEFILTER_MISC
     // ToDo: split into separate options
     if (src[SRC_MISC] || IsPreview) {
@@ -1720,18 +1859,20 @@ void CFGManagerCustom::InsertLAVSplitterSource(bool IsPreview)
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".h265"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".av1"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".m4v"));
+        pFGLAVSplitterSource->m_extensions.AddTail(_T(".apv"));
         pFGLAVSplitterSource->AddEnabledFormat("av1");
         pFGLAVSplitterSource->AddEnabledFormat("m4v");
         pFGLAVSplitterSource->AddEnabledFormat("rawvideo");
+        pFGLAVSplitterSource->AddEnabledFormat("apv");
+        // (animated) image
+        pFGLAVSplitterSource->m_extensions.AddTail(_T(".webp"));
         // audio
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".amr"));
-        pFGLAVSplitterSource->m_extensions.AddTail(_T(".ape"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".mpc"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".w64"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".wav"));
         pFGLAVSplitterSource->m_extensions.AddTail(_T(".wv"));
         pFGLAVSplitterSource->AddEnabledFormat("amr");
-        pFGLAVSplitterSource->AddEnabledFormat("ape");
         pFGLAVSplitterSource->AddEnabledFormat("mpc");
         pFGLAVSplitterSource->AddEnabledFormat("mpc8");
         pFGLAVSplitterSource->AddEnabledFormat("w64");
@@ -1902,8 +2043,17 @@ void CFGManagerCustom::InsertOtherInternalSourcefilters(bool IsPreview)
     const bool* src = s.SrcFilters;
     CFGFilter* pFGF;
 
+    bool isurl = PathUtils::IsURL(m_input);
+    bool isfile = !isurl && !m_input.IsEmpty();
+    CString ext;
+    bool willuselav = false; // some of the most common ext that certainly won't use any of the filters below
+    if (isfile) {
+        ext = CPath(m_input).GetExtension().MakeLower();
+        willuselav = (ext == L".mkv") || (ext == L".mp4") || (ext == L".avi") || (ext == L".mp3") || (ext == L".m4a") || (ext == L".ogg") || (ext == L".flac");
+    }
+
 #if INTERNAL_SOURCEFILTER_RFS
-    if (src[SRC_RFS] || IsPreview) {
+    if ((src[SRC_RFS] || IsPreview) && isfile && !willuselav) {
         pFGF = DEBUG_NEW CFGFilterInternal<CRARFileSource>();
         pFGF->m_chkbytes.AddTail(_T("0,7,,526172211A0700"));   // rar4 signature
         pFGF->m_chkbytes.AddTail(_T("0,8,,526172211A070100")); // rar5 signature
@@ -1913,7 +2063,7 @@ void CFGManagerCustom::InsertOtherInternalSourcefilters(bool IsPreview)
 #endif
 
 #if INTERNAL_SOURCEFILTER_CDDA
-    if (src[SRC_CDDA] && !IsPreview) {
+    if (src[SRC_CDDA] && !IsPreview && isfile && (ext == L".cda")) {
         pFGF = DEBUG_NEW CFGFilterInternal<CCDDAReader>();
         pFGF->m_extensions.AddTail(_T(".cda"));
         m_source.AddTail(pFGF);
@@ -1921,7 +2071,7 @@ void CFGManagerCustom::InsertOtherInternalSourcefilters(bool IsPreview)
 #endif
 
 #if INTERNAL_SOURCEFILTER_CDXA
-    if (src[SRC_CDXA] || IsPreview) {
+    if ((src[SRC_CDXA] || IsPreview) && isfile && !willuselav) {
         pFGF = DEBUG_NEW CFGFilterInternal<CCDXAReader>();
         pFGF->m_chkbytes.AddTail(_T("0,4,,52494646,8,4,,43445841"));
         m_source.AddTail(pFGF);
@@ -1929,7 +2079,7 @@ void CFGManagerCustom::InsertOtherInternalSourcefilters(bool IsPreview)
 #endif
 
 #if INTERNAL_SOURCEFILTER_VTS
-    if (src[SRC_VTS] || IsPreview) {
+    if ((src[SRC_VTS] || IsPreview)  && isfile && !willuselav) {
         pFGF = DEBUG_NEW CFGFilterInternal<CVTSReader>();
         pFGF->m_chkbytes.AddTail(_T("0,12,,445644564944454F2D565453"));
         m_source.AddTail(pFGF);
@@ -1937,22 +2087,22 @@ void CFGManagerCustom::InsertOtherInternalSourcefilters(bool IsPreview)
 #endif
 
 #if INTERNAL_SOURCEFILTER_DSM
-    if (src[SRC_DSM] || IsPreview) {
-        pFGF = DEBUG_NEW CFGFilterInternal<CDSMSourceFilter>();
-        pFGF->m_chkbytes.AddTail(_T("0,4,,44534D53"));
-        m_source.AddTail(pFGF);
-    }
-#endif
+    if (isfile && (ext == L".dsm" || ext == L".dsv" || ext == L".dsa" || ext == L".dss")) {
+        if (src[SRC_DSM] || IsPreview) {
+            pFGF = DEBUG_NEW CFGFilterInternal<CDSMSourceFilter>();
+            pFGF->m_chkbytes.AddTail(_T("0,4,,44534D53"));
+            m_source.AddTail(pFGF);
+        }
 
-#if INTERNAL_SOURCEFILTER_DSM
-    if (src[SRC_DSM]) {
-        pFGF = DEBUG_NEW CFGFilterInternal<CDSMSplitterFilter>(DSMSplitterName, MERIT64_ABOVE_DSHOW);
-    } else {
-        pFGF = DEBUG_NEW CFGFilterInternal<CDSMSplitterFilter>(LowMerit(DSMSplitterName), MERIT64_DO_USE);
+        if (src[SRC_DSM]) {
+            pFGF = DEBUG_NEW CFGFilterInternal<CDSMSplitterFilter>(DSMSplitterName, MERIT64_ABOVE_DSHOW);
+        } else {
+            pFGF = DEBUG_NEW CFGFilterInternal<CDSMSplitterFilter>(LowMerit(DSMSplitterName), MERIT64_DO_USE);
+        }
+        pFGF->AddType(MEDIATYPE_Stream, MEDIASUBTYPE_DirectShowMedia);
+        pFGF->AddType(MEDIATYPE_Stream, GUID_NULL);
+        m_transform.AddTail(pFGF);
     }
-    pFGF->AddType(MEDIATYPE_Stream, MEDIASUBTYPE_DirectShowMedia);
-    pFGF->AddType(MEDIATYPE_Stream, GUID_NULL);
-    m_transform.AddTail(pFGF);
 #endif
 }
 
@@ -1963,7 +2113,7 @@ void CFGManagerCustom::InsertLAVVideo(bool IsPreview)
     CFGFilter* pFGF;
 
     CAutoPtr<CFGFilterLAV> pFGLAVVideo  (IsPreview ? CFGFilterLAV::CreateFilterPreview(CFGFilterLAV::VIDEO_DECODER, MERIT64_ABOVE_DSHOW)  : CFGFilterLAV::CreateFilter(CFGFilterLAV::VIDEO_DECODER, MERIT64_ABOVE_DSHOW));
-    CAutoPtr<CFGFilterLAV> pFGLAVVideoLM(IsPreview ? CFGFilterLAV::CreateFilterPreview(CFGFilterLAV::VIDEO_DECODER, MERIT64_DO_USE, true) : CFGFilterLAV::CreateFilter(CFGFilterLAV::VIDEO_DECODER, MERIT64_DO_USE, true));
+    CAutoPtr<CFGFilterLAV> pFGLAVVideoLM(IsPreview ? CFGFilterLAV::CreateFilterPreview(CFGFilterLAV::VIDEO_DECODER, MERIT64_LOWEST+5, true) : CFGFilterLAV::CreateFilter(CFGFilterLAV::VIDEO_DECODER, MERIT64_LOWEST+5, true));
     
 #if INTERNAL_DECODER_MPEG1
     pFGF = IsPreview || tra[TRA_MPEG1] ? pFGLAVVideo : pFGLAVVideoLM;
@@ -2017,6 +2167,11 @@ void CFGManagerCustom::InsertLAVVideo(bool IsPreview)
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_HVC1);
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_HEVC);
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_HM10);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_H265);
+#endif
+#if INTERNAL_DECODER_VVC
+    pFGF = IsPreview || tra[TRA_VVC] ? pFGLAVVideo : pFGLAVVideoLM;
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_VVC1);
 #endif
 #if INTERNAL_DECODER_AV1
     pFGF = IsPreview || tra[TRA_AV1] ? pFGLAVVideo : pFGLAVVideoLM;
@@ -2142,6 +2297,7 @@ void CFGManagerCustom::InsertLAVVideo(bool IsPreview)
 #if INTERNAL_DECODER_VP8
     pFGF = IsPreview || tra[TRA_VP8] ? pFGLAVVideo : pFGLAVVideoLM;
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_VP80);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_WEBP_ANIM);
 #endif
 #if INTERNAL_DECODER_VP9
     pFGF = IsPreview || tra[TRA_VP9] ? pFGLAVVideo : pFGLAVVideoLM;
@@ -2212,9 +2368,21 @@ void CFGManagerCustom::InsertLAVVideo(bool IsPreview)
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_AVdn);
     pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_AVdh);
 #endif
+#if INTERNAL_DECODER_CFHD
+    pFGF = IsPreview || tra[TRA_CFHD] ? pFGLAVVideo : pFGLAVVideoLM;
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_CFHD);
+#endif
 #if INTERNAL_DECODER_OTHERVIDEO
     pFGF = IsPreview || tra[TRA_OTHERVIDEO] ? pFGLAVVideo : pFGLAVVideoLM;
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_CFHD);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_APV1);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_CUVC);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_NCLC);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_FSV1);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_FSV2);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_LAV_RAWVIDEO);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_PNG);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_WEBP);
+    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_GIF);
 #endif
 
     // Add LAV Video if needed
@@ -2234,7 +2402,7 @@ void CFGManagerCustom::InsertLAVAudio()
     CFGFilter* pFGF;
 
     CAutoPtr<CFGFilterLAV> pFGLAVAudio(CFGFilterLAV::CreateFilter(CFGFilterLAV::AUDIO_DECODER, MERIT64_ABOVE_DSHOW));
-    CAutoPtr<CFGFilterLAV> pFGLAVAudioLM(CFGFilterLAV::CreateFilter(CFGFilterLAV::AUDIO_DECODER, MERIT64_DO_USE, true));
+    CAutoPtr<CFGFilterLAV> pFGLAVAudioLM(CFGFilterLAV::CreateFilter(CFGFilterLAV::AUDIO_DECODER, MERIT64_LOWEST+5, true));
 
 #if INTERNAL_DECODER_MPEGAUDIO
     pFGF = tra[TRA_MPA] ? pFGLAVAudio : pFGLAVAudioLM;
@@ -2389,6 +2557,11 @@ void CFGManagerCustom::InsertLAVAudio()
     pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_729A);
 #endif
 
+#if INTERNAL_DECODER_AC4
+    pFGF = tra[TRA_AC4] ? pFGLAVAudio : pFGLAVAudioLM;
+    pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_DOLBY_AC4);
+#endif
+
 #if INTERNAL_DECODER_OTHERAUDIO
     pFGF = tra[TRA_OTHERAUDIO] ? pFGLAVAudio : pFGLAVAudioLM;
     pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IMC);
@@ -2430,8 +2603,16 @@ void CFGManagerCustom::InsertBlockedFilters()
     // mainconcept color space converter
     m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{272D77A0-A852-4851-ADA4-9091FEAD4C86}")), MERIT64_DO_NOT_USE));
 
+    // mainconcept mp4 demuxer
+    m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{2A55FF12-1657-41D7-9D2D-A2CDC6978FF2}")), MERIT64_DO_NOT_USE));
+
     // Accusoft PICVideo M-JPEG Codec
     m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{4C4CD9E1-F876-11D2-962F-00500471FDDC}")), MERIT64_DO_NOT_USE));
+
+    #ifndef _WIN64
+	// PICVideo Lossless JPEG Decompressor (pvljpg20.dll)
+	m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{BA310CC1-470D-11D3-962F-00500471FDDC}")), MERIT64_DO_NOT_USE));
+    #endif
 
     // SolveigMM MP4 Demultiplexer (smm_mp4demuxer.ax)
     m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{5F19B8FE-BA79-4183-B3CF-FEE4E8F801E4}")), MERIT64_DO_NOT_USE));
@@ -2529,19 +2710,6 @@ void CFGManagerCustom::InsertSubtitleFilters(bool IsPreview)
             m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_AssFilter, MERIT64_DO_NOT_USE));
             m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_AssFilter_AutoLoader, MERIT64_DO_NOT_USE));
             break;
-        case CAppSettings::SubtitleRenderer::ASS_FILTER:
-            pFGF = DEBUG_NEW CFGFilterRegistry(CLSID_AssFilter_AutoLoader, MERIT64_ABOVE_DSHOW);
-            if (pFGF) {
-                pFGF->AddType(MEDIASUBTYPE_NULL, MEDIASUBTYPE_NULL);
-                m_override.AddTail(pFGF);
-            }
-            if (s.fBlockVSFilter) {
-                m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VSFilter, MERIT64_DO_NOT_USE));
-                m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VSFilter2, MERIT64_DO_NOT_USE));
-            }
-            m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_XySubFilter, MERIT64_DO_NOT_USE));
-            m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_XySubFilter_AutoLoader, MERIT64_DO_NOT_USE));
-            break;
         case CAppSettings::SubtitleRenderer::NONE:
             m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VSFilter, MERIT64_DO_NOT_USE));
             m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VSFilter2, MERIT64_DO_NOT_USE));
@@ -2554,46 +2722,24 @@ void CFGManagerCustom::InsertSubtitleFilters(bool IsPreview)
     }
 }
 
-void CFGManagerCustom::InsertBroadcomDecoder()
-{
-    CFGFilter* pFGF = DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{2DE1D17E-46B1-42A8-9AEC-E20E80D9B1A9}")), MERIT64_ABOVE_DSHOW);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_H264);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_h264);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_X264);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_x264);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_VSSH);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_vssh);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_DAVC);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_davc);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_PAVC);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_pavc);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_AVC1);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_avc1);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_H264_bis);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_CCV1);
-
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_WVC1);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_wvc1);
-
-    pFGF->AddType(MEDIATYPE_DVD_ENCRYPTED_PACK, MEDIASUBTYPE_MPEG2_VIDEO);
-    pFGF->AddType(MEDIATYPE_MPEG2_PACK, MEDIASUBTYPE_MPEG2_VIDEO);
-    pFGF->AddType(MEDIATYPE_MPEG2_PES, MEDIASUBTYPE_MPEG2_VIDEO);
-    pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_MPEG2_VIDEO);
-    m_transform.AddHead(pFGF);
-}
-
 //
 //  CFGManagerCustom
 //
 
-CFGManagerCustom::CFGManagerCustom(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview)
-    : CFGManager(pName, pUnk, hWnd, IsPreview)
+CFGManagerCustom::CFGManagerCustom(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd, bool IsPreview)
+    : CFGManager(pClassName, pInputFileURL, hWnd, IsPreview)
 {
     const CAppSettings& s = AfxGetAppSettings();
 
-    bool bOverrideBroadcom = false;
+    if (USE_GRAPH_LOGGER(s)) {
+        if (IsPreview) {
+            GRAPH_LOG(L"Initializing graph manager (preview)");
+        } else {
+            GRAPH_LOG(L"Initializing graph manager");
+        }
+    }
+
     CFGFilter* pFGF;
-    m_source;
 
     const bool* src = s.SrcFilters;
     const bool* tra = s.TraFilters;
@@ -2627,9 +2773,6 @@ CFGManagerCustom::CFGManagerCustom(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
     while (pos) {
         FilterOverride* fo = s.m_filters.GetPrev(pos);
 
-        if (!fo->fDisabled && fo->name == _T("Broadcom Video Decoder")) {
-            bOverrideBroadcom = true;
-        }
         if (fo->fDisabled || fo->type == FilterOverride::EXTERNAL && !PathUtils::Exists(MakeFullPath(fo->path))) {
             continue;
         }
@@ -2652,12 +2795,6 @@ CFGManagerCustom::CFGManagerCustom(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
             m_override.AddTail(pFGF);
         }
     }
-
-    /* Use Broadcom decoder (if installed) for VC-1, H.264 and MPEG-2 */
-    if (!IsPreview && !bOverrideBroadcom) {
-        // ToDo: maybe remove support for this old filter?
-        InsertBroadcomDecoder();
-    }
 }
 
 STDMETHODIMP CFGManagerCustom::AddFilter(IBaseFilter* pBF, LPCWSTR pName)
@@ -2666,24 +2803,30 @@ STDMETHODIMP CFGManagerCustom::AddFilter(IBaseFilter* pBF, LPCWSTR pName)
 
     HRESULT hr;
 
+    CLSID clsid = GetCLSID(pBF);
+
+    if (clsid == CLSID_AVIDec || clsid == CLSID_ACMWrapper) {
+        AfxGetMyApp()->HookModuleLoading();
+    }
+
     if (FAILED(hr = __super::AddFilter(pBF, pName))) {
         return hr;
     }
 
-    CAppSettings& s = AfxGetAppSettings();
-
-    if (GetCLSID(pBF) == CLSID_DMOWrapperFilter) {
+    if (clsid == CLSID_DMOWrapperFilter) {
         if (CComQIPtr<IPropertyBag> pPB = pBF) {
             CComVariant var(true);
             pPB->Write(_T("_HIRESOUTPUT"), &var);
         }
     }
 
-    if (CComQIPtr<IAudioSwitcherFilter> pASF = pBF) {
-        pASF->EnableDownSamplingTo441(s.fDownSampleTo441);
-        pASF->SetSpeakerConfig(s.fCustomChannelMapping, s.pSpeakerToChannelMap);
-        pASF->SetAudioTimeShift(s.fAudioTimeShift ? 10000i64 * s.iAudioTimeShift : 0);
-        pASF->SetNormalizeBoost2(s.fAudioNormalize, s.nAudioMaxNormFactor, s.fAudioNormalizeRecover, s.nAudioBoost);
+    if (clsid == __uuidof(CAudioSwitcherFilter)) {
+        if (CComQIPtr<IAudioSwitcherFilter> pASF = pBF) {
+            CAppSettings& s = AfxGetAppSettings();
+            pASF->SetSpeakerConfig(s.fCustomChannelMapping, s.pSpeakerToChannelMap);
+            pASF->SetAudioTimeShift(s.fAudioTimeShift ? 10000i64 * s.iAudioTimeShift : 0);
+            pASF->SetNormalizeBoost2(s.fAudioNormalize, s.nAudioMaxNormFactor, s.fAudioNormalizeRecover, s.nAudioBoost);
+        }
     }
 
     return hr;
@@ -2693,8 +2836,8 @@ STDMETHODIMP CFGManagerCustom::AddFilter(IBaseFilter* pBF, LPCWSTR pName)
 //  CFGManagerPlayer
 //
 
-CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview)
-    : CFGManagerCustom(pName, pUnk, hWnd, IsPreview)
+CFGManagerPlayer::CFGManagerPlayer(LPCWSTR pClassName, LPCWSTR pInputFileURL, HWND hWnd, bool IsPreview)
+    : CFGManagerCustom(pClassName, pInputFileURL, hWnd, IsPreview)
     , m_hWnd(hWnd)
 {
     TRACE(_T("CFGManagerPlayer::CFGManagerPlayer on thread: %lu\n"), GetCurrentThreadId());
@@ -2721,9 +2864,6 @@ CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
                 m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VideoMixingRenderer9,  MERIT64(0x200003)));
                 m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_EnhancedVideoRenderer, MERIT64(0x200002)));
                 break;
-            case VIDRNDT_DS_OLDRENDERER:
-                m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(CLSID_VideoRenderer, renderer_merit));
-                break;
             case VIDRNDT_DS_OVERLAYMIXER:
                 m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_OverlayMixer, StrRes(IDS_PPAGE_OUTPUT_OVERLAYMIXER), renderer_merit));
                 break;
@@ -2749,7 +2889,9 @@ CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
                 m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_SyncAllocatorPresenter, StrRes(IDS_PPAGE_OUTPUT_SYNC), renderer_merit));
                 break;
             case VIDRNDT_DS_MPCVR:
-                m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_MPCVRAllocatorPresenter, StrRes(IDS_PPAGE_OUTPUT_MPCVR), renderer_merit));
+                if (!m_bIsCapture) {
+                    m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_MPCVRAllocatorPresenter, StrRes(IDS_PPAGE_OUTPUT_MPCVR), renderer_merit));
+                }
                 break;
             case VIDRNDT_DS_NULL_COMP:
                 pFGF = DEBUG_NEW CFGFilterInternal<CNullVideoRenderer>(StrRes(IDS_PPAGE_OUTPUT_NULL_COMP), MERIT64_ABOVE_DSHOW + 2);
@@ -2761,6 +2903,14 @@ CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
                 pFGF->AddType(MEDIATYPE_Video, MEDIASUBTYPE_NULL);
                 m_transform.AddTail(pFGF);
                 break;
+        }
+        // add fallback
+        if (s.iDSVideoRendererType == VIDRNDT_DS_MPCVR || s.iDSVideoRendererType == VIDRNDT_DS_MADVR) {
+            if (IsCLSIDRegistered(CLSID_EnhancedVideoRenderer)) {
+                m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_EnhancedVideoRenderer, StrRes(IDS_PPAGE_OUTPUT_EVR), renderer_merit - 1));
+            } else {
+                m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_VideoMixingRenderer9, StrRes(IDS_PPAGE_OUTPUT_VMR9WINDOWED), renderer_merit - 1));
+            }
         }
     } else {
         bool preview_evrcp = (s.iDSVideoRendererType == VIDRNDT_DS_EVR_CUSTOM) || (s.iDSVideoRendererType == VIDRNDT_DS_SYNC) || (s.iDSVideoRendererType == VIDRNDT_DS_MADVR) || (s.iDSVideoRendererType == VIDRNDT_DS_MPCVR);
@@ -2775,6 +2925,9 @@ CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
     }
 
     if (!m_bIsPreview) {
+        bool fallback_ds = false;
+        bool fallback_mpcar = false;
+        bool fallback_null = false;
         CString SelAudioRenderer = s.SelectedAudioRenderer();
         if (SelAudioRenderer == AUDRNDT_NULL_COMP) {
             pFGF = DEBUG_NEW CFGFilterInternal<CNullAudioRenderer>(AUDRNDT_NULL_COMP, MERIT64_ABOVE_DSHOW + 2);
@@ -2809,13 +2962,39 @@ CFGManagerPlayer::CFGManagerPlayer(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, boo
             pFGF = DEBUG_NEW SaneAudioRendererFilter(AUDRNDT_SANEAR, renderer_merit + 0x50);
             pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_NULL);
             m_transform.AddTail(pFGF);
+            fallback_ds = true;
+            fallback_null = true;
         } else if (SelAudioRenderer == AUDRNDT_MPC) {
             pFGF = DEBUG_NEW CFGFilterInternal<CMpcAudioRenderer>(AUDRNDT_MPC, renderer_merit);
             pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_PCM);
             pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IEEE_FLOAT);
             m_transform.AddTail(pFGF);
+            fallback_ds = true;
+            fallback_null = true;
         } else if (!SelAudioRenderer.IsEmpty()) {
             pFGF = DEBUG_NEW CFGFilterRegistry(SelAudioRenderer, renderer_merit);
+            pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_NULL);
+            m_transform.AddTail(pFGF);
+            fallback_mpcar = true;
+            fallback_null = true;
+        } else {
+            fallback_mpcar = true;
+            fallback_null = true;
+        }
+
+        // fallbacks
+        if (fallback_mpcar) {
+            pFGF = DEBUG_NEW CFGFilterInternal<CMpcAudioRenderer>(AUDRNDT_MPC, MERIT64_UNLIKELY + 1);
+            pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_PCM);
+            pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_IEEE_FLOAT);
+            m_transform.AddTail(pFGF);
+        }
+        if (fallback_ds) {
+            pFGF = DEBUG_NEW CFGFilterRegistry(L"@device:cm:{E0F158E1-CB04-11D0-BD4E-00A0C911CE86}\\Default DirectSound Device", MERIT64_LOWEST + 1);
+            m_transform.AddTail(pFGF);
+        }
+        if (fallback_null) {
+            pFGF = DEBUG_NEW CFGFilterInternal<CNullUAudioRenderer>(AUDRNDT_NULL_UNCOMP, MERIT64_LOWEST);
             pFGF->AddType(MEDIATYPE_Audio, MEDIASUBTYPE_NULL);
             m_transform.AddTail(pFGF);
         }
@@ -2877,15 +3056,10 @@ STDMETHODIMP CFGManagerPlayer::ConnectDirect(IPin* pPinOut, IPin* pPinIn, const 
 // CFGManagerDVD
 //
 
-CFGManagerDVD::CFGManagerDVD(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd, bool IsPreview)
-    : CFGManagerPlayer(pName, pUnk, hWnd, IsPreview)
+CFGManagerDVD::CFGManagerDVD(LPCTSTR pInputFileURL, HWND hWnd, bool IsPreview)
+    : CFGManagerPlayer(L"CFGManagerDVD", pInputFileURL, hWnd, IsPreview)
 {
     const CAppSettings& s = AfxGetAppSettings();
-
-    // have to avoid the old video renderer
-    if (s.iDSVideoRendererType == VIDRNDT_DS_OLDRENDERER) {
-        m_transform.AddTail(DEBUG_NEW CFGFilterVideoRenderer(m_hWnd, CLSID_VMR9AllocatorPresenter, StrRes(IDS_PPAGE_OUTPUT_VMR9RENDERLESS), MERIT64(0x800001) + 0x101));
-    }
 
     // elecard's decoder isn't suited for dvd playback (atm)
     m_transform.AddTail(DEBUG_NEW CFGFilterRegistry(GUIDFromCString(_T("{F50B3F13-19C4-11CF-AA9A-02608C9BABA2}")), MERIT64_DO_NOT_USE));
@@ -2969,8 +3143,8 @@ STDMETHODIMP CFGManagerDVD::AddSourceFilter(LPCWSTR lpcwstrFileName, LPCWSTR lpc
 // CFGManagerCapture
 //
 
-CFGManagerCapture::CFGManagerCapture(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd)
-    : CFGManagerPlayer(pName, pUnk, hWnd)
+CFGManagerCapture::CFGManagerCapture(HWND hWnd)
+    : CFGManagerPlayer(_T("CFGManagerCapture"), L"", hWnd)
 {
     const CAppSettings& s = AfxGetAppSettings();
 
@@ -2982,16 +3156,6 @@ CFGManagerCapture::CFGManagerCapture(LPCTSTR pName, LPUNKNOWN pUnk, HWND hWnd)
     }
 
     m_bIsCapture = True;
-}
-
-//
-// CFGManagerMuxer
-//
-
-CFGManagerMuxer::CFGManagerMuxer(LPCTSTR pName, LPUNKNOWN pUnk)
-    : CFGManagerCustom(pName, pUnk)
-{
-    m_source.AddTail(DEBUG_NEW CFGFilterInternal<CSubtitleSourceASS>());
 }
 
 //

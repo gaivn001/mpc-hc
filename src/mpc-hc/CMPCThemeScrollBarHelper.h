@@ -1,5 +1,6 @@
 #pragma once
 #include "CMPCThemeScrollBar.h"
+#include <mutex>
 class CMPCThemeTreeCtrl;
 
 class CMPCThemeScrollable
@@ -10,21 +11,45 @@ public:
     virtual void doDefault() {};
 };
 
+class ScrollBarHelperInfo {
+public:
+    ScrollBarHelperInfo(CWnd* w);
+    bool UpdateHelperInfo(CWnd* w);
+    bool operator==(ScrollBarHelperInfo& lhs);
+    bool operator!=(ScrollBarHelperInfo& lhs) { return !operator==(lhs); }
+    CRect wr, corner, wrOnParent;
+    CPoint clientOffset;
+    int sbThickness;
+    int borderThickness;
+    bool canVSB;
+    bool canHSB;
+    bool needsSBCorner;
+};
+
+enum UpdateScrollInfoAction {
+    SCROLL_NOPAINT,
+    SCROLL_INVALIDATE,
+    SCROLL_REDRAW,
+};
+
 class CMPCThemeScrollBarHelper
 {
 protected:
     CWnd* window, *pParent;
     CMPCThemeScrollBar vertSB, horzSB;
-    bool hasVSB;
-    bool hasHSB;
+    ScrollBarHelperInfo helperInfo;
+    std::recursive_mutex helperMutex;
+    bool setWindowRegionActive, regionCreated;
     static void doNcPaint(CWnd* window);
 public:
     CMPCThemeScrollBarHelper(CWnd* scrollWindow);
     ~CMPCThemeScrollBarHelper();
-    void createSB();
-    void setDrawingArea(CRect& cr, CRect& wr, bool clipping);
-    void hideSB();
-    void updateScrollInfo();
+    void createThemedScrollBars();
+    void InvalidateScrollbarArea();
+    void OnWindowPosChanged();
+    void setWindowRegionExclusive(HRGN h);
+    void hideNativeScrollBars();
+    void updateScrollInfo(UpdateScrollInfoAction action = UpdateScrollInfoAction::SCROLL_NOPAINT);
     bool WindowProc(CListCtrl* list, UINT message, WPARAM wParam, LPARAM lParam);
     bool WindowProc(CTreeCtrl* tree, UINT message, WPARAM wParam, LPARAM lParam);
     void themedNcPaintWithSB();

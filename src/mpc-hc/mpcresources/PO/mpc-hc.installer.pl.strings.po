@@ -3,14 +3,16 @@
 # This file is distributed under the same license as the MPC-HC package.
 # Translators:
 # MPC HC <adiposegithub@gmail.com>, 2020
+# Krzysztof, 2024
+# Łukasz Janik, 2026
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
 "POT-Creation-Date: 2017-07-30 20:54:11+0000\n"
 "PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: MPC HC <adiposegithub@gmail.com>, 2020\n"
-"Language-Team: Polish (https://www.transifex.com/mpchc/teams/106126/pl/)\n"
+"Last-Translator: Łukasz Janik, 2026\n"
+"Language-Team: Polish (https://app.transifex.com/mpchc/teams/106126/pl/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -23,17 +25,17 @@ msgid ""
 "\n"
 "It is recommended that you close all other applications before continuing."
 msgstr ""
-"Zostanie zainstalowane [name] na Twoim komputerze.\n"
+"To zainstaluje [name] na Twoim komputerze.\n"
 "\n"
 "Zaleca się zamknięcie wszystkich innych aplikacji przed kontynuowaniem."
 
 msgctxt "Messages_WinVersionTooLowError"
 msgid "[name] requires Windows Vista or newer to run."
-msgstr "[name] wymaga systemu Windows Vista lub nowszego do uruchomienia."
+msgstr "[name] wymaga systemu Windows Vista lub nowszego."
 
 msgctxt "CustomMessages_comp_mpciconlib"
 msgid "Icon Library"
-msgstr "Ikony plików multimedialnych"
+msgstr "Biblioteka ikon"
 
 msgctxt "CustomMessages_comp_mpcresources"
 msgid "Translations"
@@ -45,7 +47,7 @@ msgid ""
 "\n"
 "If you plan on installing MPC-HC again then you do not have to delete them."
 msgstr ""
-"Czy chcesz usunąć ustawienia MPC-HC?\n"
+"Czy chcesz również usunąć ustawienia MPC-HC?\n"
 "\n"
 "Jeśli planujesz ponownie zainstalować MPC-HC, nie musisz ich usuwać."
 
@@ -55,13 +57,13 @@ msgid ""
 "\n"
 "Your CPU does not have those capabilities."
 msgstr ""
-"Ta kompilacja MPC-HC wymaga procesora z obsługą zestawu instrukcji SSE2.\n"
+"Ta kompilacja MPC-HC wymaga procesora obsługującego rozszerzenie SSE2.\n"
 "\n"
-"Twój procesor ich nie obsługuje."
+"Twój procesor nie posiada takich możliwości."
 
 msgctxt "CustomMessages_run_DownloadToolbarImages"
 msgid "Visit our Wiki page to download toolbar images"
-msgstr "Odwiedź naszą stronę Wiki aby pobrać więcej skórek panelu sterowania."
+msgstr "Odwiedź naszą stronę Wiki, aby pobrać ikony paska narzędzi"
 
 msgctxt "CustomMessages_tsk_AllUsers"
 msgid "For all users"
@@ -89,4 +91,4 @@ msgstr "Instalacja niestandardowa"
 
 msgctxt "CustomMessages_ViewChangelog"
 msgid "View Changelog"
-msgstr "Pokaż zmiany"
+msgstr "Zobacz listę zmian"

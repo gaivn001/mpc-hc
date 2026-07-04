@@ -123,9 +123,12 @@ struct CTextDims {
 };
 
 class CPolygon;
+class CLineBG;
 
 class CWord : public Rasterizer
 {
+    friend class CLineBG;
+
     bool m_fDrawn;
     CPoint m_p;
 
@@ -133,7 +136,8 @@ class CWord : public Rasterizer
 
     void Transform_C(const CPoint& org);
     void Transform_SSE2(const CPoint& org);
-    void Transform_quick(const CPoint& org);
+    void Transform_quick_C(const CPoint& org);
+    void Transform_quick_SSE2(const CPoint& org);
     bool CreateOpaqueBox();
 
 protected:
@@ -158,6 +162,7 @@ public:
     // str[0] = 0 -> m_fLineBreak = true (in this case we only need and use the height of m_font from the whole class)
     CWord(const STSStyle& style, CStringW str, int ktype, int kstart, int kend, double scalex, double scaley,
           RenderingCaches& renderingCaches);
+    CWord(RenderingCaches& renderingCaches);
     virtual ~CWord();
 
     virtual CWord* Copy() = 0;
@@ -177,10 +182,22 @@ protected:
 public:
     CText(const STSStyle& style, CStringW str, int ktype, int kstart, int kend, double scalex, double scaley,
           RenderingCaches& renderingCaches);
+    CText(RenderingCaches& renderingCaches);
 
     virtual CWord* Copy();
     virtual bool Append(CWord* w);
     void SetRts(CRenderedTextSubtitle* RTS) { m_RTS = RTS; };
+};
+
+class CLine;
+class CLineBG : public CText
+{
+public:
+    CLineBG(RenderingCaches& renderingCaches);
+    static std::shared_ptr<CLineBG> CLineBGFactory(CLine const* line, RenderingCaches& renderingCaches);
+    CRect PaintLineShadow(SubPicDesc& spd, CRect& clipRect, BYTE* pAlphaMask, CPoint p, CPoint org, int time, int alpha);
+    CRect PaintLineOutline(SubPicDesc& spd, CRect& clipRect, BYTE* pAlphaMask, CPoint p, CPoint org, int time, int alpha);
+    virtual CLineBG* Copy() { return nullptr; }; //not used
 };
 
 class CPolygon : public CWord
@@ -475,7 +492,6 @@ class __declspec(uuid("537DCACA-2812-4a4f-B2C6-1A34C17ADEB0"))
     int m_ktype, m_kstart, m_kend;
     int m_nPolygon;
     int m_polygonBaselineOffset;
-    bool m_bOverrideStyle;
     bool m_bOverridePlacement;
     bool m_bUseFreeType;
     CSize m_overridePlacement;
@@ -502,7 +518,7 @@ public:
     virtual void Empty();
 
     // call to signal this RTS to ignore any of the styles and apply the given override style
-    void SetOverride(bool bOverride, const STSStyle& styleOverride);
+    void SetOverride(bool bOverrideDefault, bool bOverrideAll, const STSStyle& styleOverride);
  
     void SetUseFreeType(bool useFreeType) { m_bUseFreeType = useFreeType; }
     bool GetUseFreeType() { return m_bUseFreeType; }

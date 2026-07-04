@@ -29,9 +29,9 @@
 
 // CPPageFileInfoSheet
 
-IMPLEMENT_DYNAMIC(CPPageFileInfoSheet, CMPCThemePropertySheet)
+IMPLEMENT_DYNAMIC(CPPageFileInfoSheet, CMPCThemeResizablePropertySheet)
 CPPageFileInfoSheet::CPPageFileInfoSheet(CString path, CString ydlsrc, CMainFrame* pMainFrame, CWnd* pParentWnd)
-    : CMPCThemePropertySheet(IDS_PROPSHEET_PROPERTIES, pParentWnd, 0)
+    : CMPCThemeResizablePropertySheet(IDS_PROPSHEET_PROPERTIES, pParentWnd, 0)
     , m_clip(path, ydlsrc, pMainFrame->m_pGB, pMainFrame->m_pFSF, pMainFrame->m_pDVDI)
     , m_details(path, ydlsrc, pMainFrame->m_pGB, pMainFrame->m_pCAP, pMainFrame->m_pFSF, pMainFrame->m_pDVDI)
     , m_res(path, pMainFrame->m_pGB, pMainFrame->m_pFSF)
@@ -55,7 +55,7 @@ CPPageFileInfoSheet::~CPPageFileInfoSheet()
 }
 
 
-BEGIN_MESSAGE_MAP(CPPageFileInfoSheet, CMPCThemePropertySheet)
+BEGIN_MESSAGE_MAP(CPPageFileInfoSheet, CMPCThemeResizablePropertySheet)
     ON_BN_CLICKED(IDC_BUTTON_MI, OnSaveAs)
 END_MESSAGE_MAP()
 
@@ -72,10 +72,12 @@ BOOL CPPageFileInfoSheet::OnInitDialog()
     CRect r;
     GetDlgItem(ID_APPLY_NOW)->GetWindowRect(&r);
     ScreenToClient(r);
+    RemoveAnchor(IDOK); //otherwise it crashes when we add it later
+    AddAnchor(IDOK, BOTTOM_LEFT);
     GetDlgItem(IDOK)->MoveWindow(r);
 
     r.MoveToX(5);
-    r.right += 10;
+    r.right += 24;
     m_Button_MI.Create(ResStr(IDS_AG_SAVE_AS), WS_CHILD | BS_PUSHBUTTON | WS_VISIBLE, r, this, IDC_BUTTON_MI);
     m_Button_MI.SetFont(GetFont());
     m_Button_MI.ShowWindow(SW_HIDE);
@@ -83,6 +85,8 @@ BOOL CPPageFileInfoSheet::OnInitDialog()
     GetTabControl()->SetFocus();
 
     CMPCThemeUtil::enableWindows10DarkFrame(this);
+
+    AddAnchor(IDC_BUTTON_MI, BOTTOM_LEFT);
 
     return FALSE;  // return TRUE unless you set the focus to a control
 }
