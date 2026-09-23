@@ -20,6 +20,7 @@
  */
 
 #include "stdafx.h"
+#include <optional>
 #include "MainFrm.h"
 #include "mplayerc.h"
 #include "version.h"
@@ -32,8 +33,10 @@
 #include "TextPassThruFilter.h"
 #include "FakeFilterMapper2.h"
 
+#include "ColorControlsDlg.h"
 #include "FavoriteAddDlg.h"
 #include "GoToDlg.h"
+#include "HistoryDlg.h"
 #include "MediaTypesDlg.h"
 #include "OpenFileDlg.h"
 #include "PnSPresetsDlg.h"
@@ -64,6 +67,7 @@
 #include <DSUtil.h>
 
 #include "../DeCSS/VobFile.h"
+#include "../SubPic/DualSubPicProvider.h"
 #include "../Subtitles/PGSSub.h"
 #include "../Subtitles/RLECodedSubtitle.h"
 #include "../Subtitles/RTS.h"
@@ -92,6 +96,7 @@
 #include <IPinHook.h>
 
 #include <mvrInterfaces.h>
+#include <IMPCVRSubclassReplacement.h>
 
 #include <Il21dec.h>
 #include <dvdevcod.h>
@@ -112,6 +117,7 @@
 
 #include "stb/stb_image.h"
 #include "stb/stb_image_resize2.h"
+#include "stb/stb_image_write.h"
 
 #include  "Logger.h"
 
@@ -129,6 +135,7 @@ DECLARE_INTERFACE_IID_(IAMLine21Decoder_2, IAMLine21Decoder, "6E8D4A21-310C-11d0
 static UINT s_uTaskbarRestart = RegisterWindowMessage(_T("TaskbarCreated"));
 static UINT WM_NOTIFYICON = RegisterWindowMessage(_T("MYWM_NOTIFYICON"));
 static UINT s_uTBBC = RegisterWindowMessage(_T("TaskbarButtonCreated"));
+static UINT WM_MPCAPI_INT = RegisterWindowMessage(MPCAPI_INT_MESSAGE_NAME);
 
 CMainFrame::PlaybackRateMap CMainFrame::filePlaybackRates = {
     { ID_PLAY_PLAYBACKRATE_025,  .25f},
@@ -262,6 +269,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_REGISTERED_MESSAGE(WM_NOTIFYICON, OnNotifyIcon)
 
     ON_REGISTERED_MESSAGE(s_uTBBC, OnTaskBarThumbnailsCreate)
+    ON_REGISTERED_MESSAGE(WM_MPCAPI_INT, OnApiIntMessage)
 
     ON_WM_SETFOCUS()
     ON_WM_GETMINMAXINFO()
@@ -293,6 +301,12 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_MESSAGE(WM_MPC_SHUTDOWN, OnDoShutdown)
     ON_MESSAGE(WM_MPC_LOGOFF, OnDoLogOff)
     ON_MESSAGE(WM_MPC_OPENCURPLAYLIST, OnDoOpenCurPlaylist)
+    ON_MESSAGE(WM_MPC_CMDLINE, OnCommandLineReceived)
+
+    ON_MESSAGE(WM_SMTC_SEEK, OnSmtcSeek)
+    ON_MESSAGE(WM_SMTC_AUTOREPEAT, OnSmtcAutoRepeat)
+    ON_MESSAGE(WM_SMTC_SHUFFLE, OnSmtcShuffle)
+    ON_MESSAGE(WM_SMTC_RATE, OnSmtcRate)
 
     ON_MESSAGE_VOID(WM_SAVESETTINGS, SaveAppSettings)
 
@@ -317,6 +331,9 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
 
     ON_MESSAGE(WM_POSTOPEN, OnFilePostOpenmedia)
     ON_MESSAGE(WM_OPENFAILED, OnOpenMediaFailed)
+    ON_MESSAGE(WM_MPC_RUN_DEFERRED, OnRunDeferredActions)
+    ON_MESSAGE(WM_TUNER_NEW_CHANNEL, OnHeadlessScanNewChannel)
+    ON_MESSAGE(WM_TUNER_SCAN_END, OnHeadlessScanEnd)
     ON_MESSAGE(WM_DVB_EIT_DATA_READY, OnCurrentChannelInfoUpdated)
 
     ON_COMMAND(ID_BOSS, OnBossKey)
@@ -325,6 +342,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_COMMAND_RANGE(ID_STREAM_SUB_NEXT, ID_STREAM_SUB_PREV, OnStreamSub)
     ON_COMMAND(ID_AUDIOSHIFT_ONOFF, OnAudioShiftOnOff)
     ON_COMMAND(ID_STREAM_SUB_ONOFF, OnStreamSubOnOff)
+    ON_COMMAND(ID_SUBTITLES_AUTOCOPY, OnSubtitlesAutoCopy)
     ON_COMMAND_RANGE(ID_DVD_ANGLE_NEXT, ID_DVD_ANGLE_PREV, OnDvdAngle)
     ON_COMMAND_RANGE(ID_DVD_AUDIO_NEXT, ID_DVD_AUDIO_PREV, OnDvdAudio)
     ON_COMMAND_RANGE(ID_DVD_SUB_NEXT, ID_DVD_SUB_PREV, OnDvdSub)
@@ -391,12 +409,16 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_UPDATE_COMMAND_UI(ID_VIEW_CAPTURE, OnUpdateViewCapture)
     ON_COMMAND(ID_VIEW_DEBUGSHADERS, OnViewDebugShaders)
     ON_UPDATE_COMMAND_UI(ID_VIEW_DEBUGSHADERS, OnUpdateViewDebugShaders)
+    ON_COMMAND(ID_COLOR_CONTROLS, OnViewColorControls)
+    ON_UPDATE_COMMAND_UI(ID_COLOR_CONTROLS, OnUpdateViewColorControls)
     ON_COMMAND(ID_VIEW_PRESETS_MINIMAL, OnViewMinimal)
     ON_UPDATE_COMMAND_UI(ID_VIEW_PRESETS_MINIMAL, OnUpdateViewMinimal)
     ON_COMMAND(ID_VIEW_PRESETS_COMPACT, OnViewCompact)
     ON_UPDATE_COMMAND_UI(ID_VIEW_PRESETS_COMPACT, OnUpdateViewCompact)
     ON_COMMAND(ID_VIEW_PRESETS_NORMAL, OnViewNormal)
     ON_UPDATE_COMMAND_UI(ID_VIEW_PRESETS_NORMAL, OnUpdateViewNormal)
+    ON_COMMAND(ID_VIEW_PRESETS_CUSTOM, OnViewCustom)
+    ON_UPDATE_COMMAND_UI(ID_VIEW_PRESETS_CUSTOM, OnUpdateViewCustom)
     ON_COMMAND(ID_VIEW_FULLSCREEN, OnViewFullscreen)
     ON_COMMAND(ID_VIEW_FULLSCREEN_SECONDARY, OnViewFullscreenSecondary)
     ON_UPDATE_COMMAND_UI(ID_VIEW_FULLSCREEN, OnUpdateViewFullscreen)
@@ -512,7 +534,6 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_COMMAND(ID_VIEW_DISABLEDESKTOPCOMPOSITION, OnViewDisableDesktopComposition)
     ON_COMMAND(ID_VIEW_ALTERNATIVEVSYNC, OnViewAlternativeVSync)
     ON_COMMAND(ID_VIEW_RESET_DEFAULT, OnViewResetDefault)
-    ON_COMMAND(ID_VIEW_RESET_OPTIMAL, OnViewResetOptimal)
 
     ON_COMMAND(ID_VIEW_VSYNCOFFSET_INCREASE, OnViewVSyncOffsetIncrease)
     ON_COMMAND(ID_VIEW_VSYNCOFFSET_DECREASE, OnViewVSyncOffsetDecrease)
@@ -564,6 +585,8 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_COMMAND_RANGE(ID_SHADERS_PRESETS_START, ID_SHADERS_PRESETS_END, OnPlayShadersPresets)
     ON_COMMAND_RANGE(ID_AUDIO_SUBITEM_START, ID_AUDIO_SUBITEM_END, OnPlayAudio)
     ON_COMMAND_RANGE(ID_SUBTITLES_SUBITEM_START, ID_SUBTITLES_SUBITEM_END, OnPlaySubtitles)
+    ON_COMMAND_RANGE(ID_SUBTITLES_SECONDARY_SUBITEM_START, ID_SUBTITLES_SECONDARY_SUBITEM_END, OnPlaySecondarySubtitle)
+    ON_COMMAND(ID_SUBTITLES_SECONDARY_LOAD, OnSecondarySubtitleLoad)
     ON_COMMAND(ID_SUBTITLES_OVERRIDE_DEFAULT_STYLE, OnSubtitlesDefaultStyle)
     ON_COMMAND(ID_SUBTITLES_OVERRIDE_ALL_STYLES, OnSubtitlesOverrideStyles)
     ON_COMMAND_RANGE(ID_VIDEO_STREAMS_SUBITEM_START, ID_VIDEO_STREAMS_SUBITEM_END, OnPlayVideoStreams)
@@ -618,6 +641,7 @@ BEGIN_MESSAGE_MAP(CMainFrame, CFrameWnd)
     ON_UPDATE_COMMAND_UI(ID_RECENT_FILES_CLEAR, OnUpdateRecentFileClear)
     ON_COMMAND_RANGE(ID_RECENT_FILE_START, ID_RECENT_FILE_END, OnRecentFile)
     ON_UPDATE_COMMAND_UI_RANGE(ID_RECENT_FILE_START, ID_RECENT_FILE_END, OnUpdateRecentFile)
+    ON_COMMAND(ID_RECENT_FILES_SHOW_HISTORY, OnShowHistory)
 
     ON_COMMAND(ID_HELP_HOMEPAGE, OnHelpHomepage)
     ON_COMMAND(ID_HELP_CHECKFORUPDATE, OnHelpCheckForUpdate)
@@ -835,6 +859,7 @@ CMainFrame::CMainFrame()
     , m_iReloadSubIdx(-1)
     , m_bRememberFilePos(false)
     , m_dwLastRun(0)
+    , m_nLastAppendSelectionIndex(0)
     , m_bBuffering(false)
     , m_fLiveWM(false)
     , m_rtDurationOverride(-1)
@@ -899,6 +924,8 @@ CMainFrame::CMainFrame()
     , m_nCurSubtitle(-1)
     , m_lSubtitleShift(0)
     , m_rtCurSubPos(0)
+    , m_nLastCopiedSubSegment(-1)
+    , m_rtNextAutoCopySubtitle(0)
     , m_bScanDlgOpened(false)
     , m_bStopTunerScan(false)
     , m_bLockedZoomVideoWindow(false)
@@ -917,6 +944,7 @@ CMainFrame::CMainFrame()
     , delayingFullScreen(false)
     , restoringWindowRect(false)
     , mediaTypesErrorDlg(nullptr)
+    , rarEntrySelectorDlg(nullptr)
     , m_iStreamPosPollerInterval(100)
     , currentAudioLang(_T(""))
     , currentSubLang(_T(""))
@@ -1239,6 +1267,14 @@ void CMainFrame::OnDestroy()
         VERIFY(m_pDebugShaders->DestroyWindow());
     }
 
+    if (m_pColorControls && IsWindow(m_pColorControls->m_hWnd)) {
+        VERIFY(m_pColorControls->DestroyWindow());
+    }
+
+    if (m_pHistoryDlg && IsWindow(m_pHistoryDlg->m_hWnd)) {
+        VERIFY(m_pHistoryDlg->DestroyWindow());
+    }
+
     if (m_pGraphThread && m_pGraphThread->m_hThread) {
         CAMMsgEvent e;
         if (!m_pGraphThread->PostThreadMessage(CGraphThread::TM_EXIT, (WPARAM)0, (LPARAM)&e) || !e.Wait(2000)) {
@@ -1261,14 +1297,136 @@ void CMainFrame::OnDestroy()
     __super::OnDestroy();
 }
 
+// A dialog raised inside OnTimer or OnGraphNotify runs a nested message pump,
+// and quartz.dll can pump messages inside an IMediaControl call. A close or open
+// started from inside such a pump would run underneath a holder that still has
+// the graph interfaces (OnTimer, OnGraphNotify, OpenMedia, CloseMedia, OnClose,
+// MediaControl*), and the holder would continue with released pointers when the
+// pump returns. While one of them is on the stack the requests are recorded and
+// run from the top-level pump once the outermost holder has returned.
+CMainFrame::CDeferredActionScope::CDeferredActionScope(CMainFrame& frame)
+    : m_frame(frame)
+{
+    m_frame.m_nDeferredActionDepth++;
+}
+
+CMainFrame::CDeferredActionScope::~CDeferredActionScope()
+{
+    // scope based, so an exception thrown out of the holder cannot leave the
+    // counter latched nonzero. Post from here rather than from the request: a
+    // message posted from inside the nested pump would be dispatched straight
+    // back into it. Nothing is posted once OnClose has started.
+    if (--m_frame.m_nDeferredActionDepth == 0 && ::IsWindow(m_frame.m_hWnd) && !m_frame.m_OnClose_called
+            && (!m_frame.m_deferredActions.empty() || m_frame.m_bDeferredOnClose)) {
+        m_frame.PostMessage(WM_MPC_RUN_DEFERRED);
+    }
+}
+
+LRESULT CMainFrame::OnRunDeferredActions(WPARAM wParam, LPARAM lParam)
+{
+    if (m_nDeferredActionDepth > 0) {
+        // dispatched from inside another holder's nested pump; that holder's
+        // scope exit posts again once it is done
+        return 0;
+    }
+
+    if (m_OnClose_called || AfxGetMyApp()->m_fClosingState) {
+        // the player is exiting; a deferred open would trip OpenMedia's m_OnClose_called check
+        m_bDeferredOnClose = false;
+        m_deferredActions.clear();
+        return 0;
+    }
+
+    if (m_bDeferredOnClose) {
+        // exiting anyway, so the pending opens and closes are pointless
+        m_bDeferredOnClose = false;
+        m_deferredActions.clear();
+        PostMessage(WM_CLOSE);
+        return 0;
+    }
+
+    // an action that pumps records new requests into the member; those are posted
+    // again by its own scope exit, so run from a local copy
+    std::vector<DeferredAction> actions;
+    actions.swap(m_deferredActions);
+
+    // only the last open or close is still wanted: an open closes first, and a
+    // close after an open makes that open pointless. Other entries (appends to
+    // the playlist) keep their items and run in order
+    size_t lastOpenOrClose = actions.size();
+    for (size_t i = 0; i < actions.size(); i++) {
+        if (actions[i].type != DeferredActionType::Other) {
+            lastOpenOrClose = i;
+        }
+    }
+    for (size_t i = 0; i < actions.size(); i++) {
+        if (m_bDeferredOnClose || m_OnClose_called || m_OnClose_queued) {
+            // an exit was requested, here or while running the earlier ones, so
+            // what is left is pointless. A queued close posted WM_CLOSE itself
+            break;
+        }
+        if (actions[i].type != DeferredActionType::Other && i != lastOpenOrClose) {
+            continue;
+        }
+        actions[i].run();
+    }
+
+    return 0;
+}
+
+// While a scope holder is on the stack a handler that closes the current file,
+// does something else and then opens (see CloseMediaBeforeOpen) records itself
+// here and returns; the whole sequence then runs from the top-level pump.
+// Returns true when the action was recorded.
+bool CMainFrame::DeferIfNested(DeferredActionType type, std::function<void()> action)
+{
+    if (m_nDeferredActionDepth == 0) {
+        return false;
+    }
+    m_deferredActions.push_back({ type, std::move(action) });
+    return true;
+}
+
 void CMainFrame::OnClose()
 {
     CAppSettings& s = AfxGetAppSettings();
+
+    if (m_nDeferredActionDepth > 0) {
+        // reached from inside a holder's nested pump; the exit runs once that
+        // holder has returned (see OnRunDeferredActions). Queued like a posted
+        // SC_CLOSE, so an open dispatched in between is dropped
+        m_bDeferredOnClose = true;
+        m_OnClose_queued = true;
+        return;
+    }
+
+    // below the check above: a deferred close releases nothing here, so the
+    // assert fires only when the release is really about to happen
+    ASSERT(!InSendMessage());
+
+    if (m_OnClose_called) {
+        ASSERT(false);
+        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER && (MPC_VERSION_REV > 10)
+        if (CrashReporter::IsEnabled()) {
+            throw 0xdead;
+        }
+        #endif
+        return;
+    }
+
+    // held in an optional so it can be released before __super::OnClose(),
+    // which deletes the frame (CFrameWnd::PostNcDestroy)
+    std::optional<CDeferredActionScope> actionScope;
+    actionScope.emplace(*this);
+
+    m_OnClose_called = true;
 
     if (USE_LOGGER(s)) {
         PLAYER_LOG(_T("CMainFrame::OnClose"));
         FLUSH_LOGGER();
     }
+
+    ASSERT(GetCurrentThreadId() == AfxGetApp()->m_nThreadID);
 
     s.bToggleShader = m_bToggleShader;
     s.bToggleShaderScreenSpace = m_bToggleShaderScreenSpace;
@@ -1279,17 +1437,19 @@ void CMainFrame::OnClose()
 
     m_OSD.OnHide();
 
-    ShowWindow(SW_HIDE);
+    m_media_trans_control.close();
 
-    if (GetMediaState() == State_Running) {
+    if (UpdateCachedMediaState() == State_Running) {
         MediaControlPause(true);
     }
+
+    ShowWindow(SW_HIDE);
 
     m_wndPlaylistBar.SavePlaylist();
     m_wndPlaylistBar.ClearExternalPlaylistIfInvalid();
 
     if (GetLoadState() == MLS::LOADED || GetLoadState() == MLS::LOADING) {
-        CloseMedia();
+        CloseMediaInternal();
     }
 
     s.WinLircClient.DisConnect();
@@ -1299,20 +1459,16 @@ void CMainFrame::OnClose()
     ASSERT(!m_bOpenMediaActive);
 
     if (GetLoadState() != MLS::CLOSED) {
-#if MPC_VERSION_REV > 0
-        AfxMessageBox(L"Unexpected state while closing.\n\nPlease contact the developers, so that we can analyze the problem.\n\nTo enable debug log:\nOptions > Advanced > DebugLogMask = 1\nLog file location:\n%APPDATA%\\MPC-HC\\player.log", MB_OK);
-#endif
         if (USE_LOGGER(s)) {
             PLAYER_LOG(_T("CMainFrame::OnClose - Unexpected loadstate: %d"), (int)GetLoadState());
             FLUSH_LOGGER();
         }
         ASSERT(false);
-        ForceCloseProcess();
+        ThrowAndForceClose();
     }   
 
     {
         CAutoLock ga(&lockGraphAccess);
-        AfxGetMyApp()->SetClosingState();
 
         MSG msg;
         while (PeekMessage(&msg, nullptr, WM_GRAPHNOTIFY, WM_MPC_OPENCURPLAYLIST, PM_REMOVE)) {
@@ -1320,9 +1476,11 @@ void CMainFrame::OnClose()
             ASSERT(false);
         }
         int pm = 0;
-        while ((pm++ < 5) && PeekMessage(&msg, nullptr, WM_ACTIVATE, WM_ACTIVATE, PM_REMOVE)) {
+        while ((pm++ < 10) && PeekMessage(&msg, nullptr, WM_ACTIVATE, WM_ACTIVATE, PM_REMOVE)) {
             TRACE(L"Purged WM_ACTIVATE during player close\n");
         }
+
+        AfxGetMyApp()->SetClosingState();
     }
 
     if (USE_LOGGER(s)) {
@@ -1330,6 +1488,7 @@ void CMainFrame::OnClose()
         FLUSH_LOGGER();
     }
 
+    actionScope.reset();
     __super::OnClose();
 }
 
@@ -2057,9 +2216,14 @@ void CMainFrame::OnSysCommand(UINT nID, LPARAM lParam)
             return;
         }
     }
+    if ((nID & 0xFFF0) == SC_CLOSE) {
+        m_OnClose_queued = true;
+        PostMessage(WM_CLOSE);
+        return;
+    }
 
     if (USE_LOGGER(AfxGetAppSettings())) {
-        PLAYER_LOG(_T("CMainFrame::OnSysCommand - nID=%u lParam=%ld"), nID, lParam);
+        PLAYER_LOG(_T("CMainFrame::OnSysCommand - nID=0x%x lParam=%ld"), nID, lParam);
     }
 
     __super::OnSysCommand(nID, lParam);
@@ -2143,7 +2307,7 @@ LRESULT CMainFrame::OnAppCommand(WPARAM wParam, LPARAM lParam)
         POSITION pos = s.wmcmds.GetHeadPosition();
         while (pos) {
             const wmcmd& wc = s.wmcmds.GetNext(pos);
-            if (wc.appcmd == cmd && TRUE == SendMessage(WM_COMMAND, wc.cmd)) {
+            if (wc.appcmd == cmd && PostMessage(WM_COMMAND, wc.cmd)) {
                 fRet = TRUE;
             }
         }
@@ -2226,6 +2390,8 @@ double g_dRate = 1.0;
 
 void CMainFrame::OnTimer(UINT_PTR nIDEvent)
 {
+    CDeferredActionScope actionScope(*this);
+
     switch (nIDEvent) {
         case TIMER_WINDOW_FULLSCREEN:
             if (AfxGetAppSettings().iFullscreenDelay > 0 && IsWindows8OrGreater()) {//DWMWA_CLOAK not supported on 7
@@ -2243,7 +2409,12 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
                         g_bExternalSubtitleTime = false;
                         if (m_pGB && m_pMS) {
                             m_pMS->GetCurrentPosition(&rtNow);
-                            if (!m_pGB || !m_pMS) return; // can happen very rarely due to race condition
+                            if (!m_pGB || !m_pMS) {
+                                // can happen extremely rarely based on crash dump
+                                // no idea how, since closing of graph is initiated from this same thread
+                                ASSERT(false);
+                                return;
+                            }
                             m_pMS->GetDuration(&rtDur);
 
                             if ((abRepeat.positionA && rtNow < abRepeat.positionA || abRepeat.positionB && rtNow >= abRepeat.positionB) && GetMediaState() != State_Stopped) {
@@ -2270,6 +2441,10 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
                             }
 
                             m_wndStatusBar.SetStatusTimer(rtNow, rtDur, IsSubresyncBarVisible(), GetTimeFormat());
+
+                            if (AfxGetAppSettings().bAutoCopySubtitleToClipboard && rtNow >= m_rtNextAutoCopySubtitle) {
+                                m_rtNextAutoCopySubtitle = CopyCurrentSubtitleToClipboard(rtNow);
+                            }
                         }
                         break;
                     case PM_DVD:
@@ -2330,6 +2505,7 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
                 m_wndSeekBar.Enable(!g_bNoDuration);
                 m_wndSeekBar.SetRange(0, rtDur);
                 m_wndSeekBar.SetPos(rtNow);
+                m_wndSeekBar.UpdateTime();
                 m_OSD.SetRange(rtDur);
                 m_OSD.SetPos(rtNow);
                 m_Lcd.SetMediaRange(0, rtDur);
@@ -2353,6 +2529,8 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
                     case PM_FILE:
                     // no break
                     case PM_DVD:
+                        // Update media transport controls timeline (throttled)
+                        MediaTransportControlUpdateTimeline();
                         if (AfxGetAppSettings().fShowCurrentTimeInOSD && m_OSD.CanShowMessage()) {
                             m_OSD.DisplayTime(m_wndStatusBar.GetStatusTimer());
                         }
@@ -2392,6 +2570,13 @@ void CMainFrame::OnTimer(UINT_PTR nIDEvent)
             }
             break;
         case TIMER_STATS: {
+            // CloseMedia pumps messages on this thread while the graph thread releases
+            // the interfaces used below, and KillTimer does not remove an already queued
+            // WM_TIMER, so bail out unless the media is fully loaded (as the position
+            // poller above already does)
+            if (GetLoadState() != MLS::LOADED) {
+                break;
+            }
             const CAppSettings& s = AfxGetAppSettings();
             if (m_wndStatsBar.IsVisible()) {
                 CString rate;
@@ -2764,6 +2949,10 @@ LRESULT CMainFrame::OnDoOpenCurPlaylist(WPARAM wParam, LPARAM lParam)
 {
     TRACE(L"OnDoOpenCurPlaylist\n");
 
+    if (DeferIfNested(DeferredActionType::Open, [this] { OnDoOpenCurPlaylist(0, 0); })) {
+        return S_OK;
+    }
+
     MSG msg;
     while (PeekMessage(&msg, nullptr, WM_MPC_OPENCURPLAYLIST, WM_MPC_OPENCURPLAYLIST, PM_REMOVE)) {
         TRACE(L"Dropping pending OpenCurPlaylist message\n");
@@ -2776,6 +2965,10 @@ LRESULT CMainFrame::OnDoOpenCurPlaylist(WPARAM wParam, LPARAM lParam)
             throw 1;
         }
 #endif
+        return S_OK;
+    }
+    if (m_OnClose_queued) {
+        // we know we are going to close, so no reason to open media
         return S_OK;
     }
 
@@ -2794,7 +2987,7 @@ void CMainFrame::DoAfterPlaybackEvent()
     if (s.nCLSwitches & CLSW_DONOTHING) {
         // Do nothing
     } else if (s.nCLSwitches & CLSW_CLOSE) {
-        SendMessage(WM_COMMAND, ID_FILE_EXIT);
+        PostMessage(WM_COMMAND, ID_FILE_EXIT);
     } else if (s.nCLSwitches & CLSW_MONITOROFF) {
         m_fEndOfStream = true;
         bExitFullScreen = true;
@@ -3059,9 +3252,16 @@ void CMainFrame::GraphEventComplete()
         if (bBreak) {
             DoAfterPlaybackEvent();
         } else if ((m_wndPlaylistBar.GetCount() > 1) && (s.eLoopMode == CAppSettings::LoopMode::PLAYLIST)) {
-            int nLoops = m_nLoops;
-            SendMessage(WM_COMMAND, ID_NAVIGATE_SKIPFORWARDFILE);
-            m_nLoops = nLoops;
+            if (IsImageFile(lastOpenFile)) {
+                REFERENCE_TIME rtDur = 0;
+                if (!m_pMS || (m_pMS->GetDuration(&rtDur) != S_OK) || rtDur == 0) {
+                    return; // no automatic jump to next file
+                }
+            }
+            // The skip closes the current file, and OnPlayStop would zero the loop count
+            // during that close. Set flag to keep loop counter.
+            m_bKeepLoopCountOnStop = true;
+            PostMessage(WM_COMMAND, ID_NAVIGATE_SKIPFORWARDFILE);
         } else {
             if (GetMediaState() == State_Stopped) {
                 SendMessage(WM_COMMAND, ID_PLAY_PLAY);
@@ -3087,6 +3287,8 @@ void CMainFrame::GraphEventComplete()
 
 LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
 {
+    CDeferredActionScope actionScope(*this);
+
     if (wParam != 0) {
         ASSERT(false);
         return S_OK;
@@ -3115,6 +3317,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
     LONG_PTR evParam1, evParam2;
     // there should be WM_GRAPHNOTIFY message for each event, so no need for a loop here
     if (SUCCEEDED(m_pME->GetEvent(&evCode, &evParam1, &evParam2, 0))) {
+        m_ActiveGraphNotifyEvCode = evCode;
 #ifdef _DEBUG
         if (evCode != EC_DVD_CURRENT_HMSF_TIME) {
             TRACE(_T("--> CMainFrame::OnGraphNotify (thread %lu)(graph %u)(loadstate %d) event: %ws\n"), GetCurrentThreadId(), (unsigned int)(lParam & 0xffff), loadstate, GetEventString(evCode));
@@ -3167,10 +3370,10 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
                     if (GetPlaybackMode() == PM_ANALOG_CAPTURE) {
                         CComQIPtr<IBaseFilter> pBF = (IUnknown*)evParam1;
                         if (!m_pVidCap && m_pVidCap == pBF || !m_pAudCap && m_pAudCap == pBF) {
-                            SendMessage(WM_COMMAND, ID_FILE_CLOSE_AND_RESTORE);
+                            PostMessage(WM_COMMAND, ID_FILE_CLOSE_AND_RESTORE);
                         }
                     } else if (GetPlaybackMode() == PM_DIGITAL_CAPTURE) {
-                        SendMessage(WM_COMMAND, ID_FILE_CLOSE_AND_RESTORE);
+                        PostMessage(WM_COMMAND, ID_FILE_CLOSE_AND_RESTORE);
                     }
                 }
                 break;
@@ -3433,9 +3636,9 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
                         break;
                 }
 
-                SendMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+                PostMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
 
-                m_closingmsg.LoadString(err);
+                SetClosingError(err);
             }
             break;
             case EC_DVD_WARNING:
@@ -3463,6 +3666,9 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
                 LoadKeyFrames();
                 if (GetPlaybackMode() == PM_FILE) {
                     SetupChapters();
+                    if (m_bUseSeekPreview) {
+                        SyncPreviewEdition();
+                    }
                 } else if (GetPlaybackMode() == PM_DVD) {
                     SetupDVDChapters();
                 }
@@ -3479,8 +3685,8 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
                 break;
             case EC_BG_ERROR:
                 if (m_fCustomGraph) {
-                    SendMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
-                    m_closingmsg = !str.IsEmpty() ? str : CString(_T("Unspecified graph error"));
+                    PostMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+                    SetClosingError(!str.IsEmpty() ? str : CString(_T("Unspecified graph error")));
                     m_wndPlaylistBar.SetCurValid(false);
                 }
                 break;
@@ -3523,6 +3729,7 @@ LRESULT CMainFrame::OnGraphNotify(WPARAM wParam, LPARAM lParam)
         }
     }
 
+    m_ActiveGraphNotifyEvCode = 0;
     return hr;
 }
 
@@ -3760,6 +3967,9 @@ void CMainFrame::OnInitMenuPopup(CMenu* pPopupMenu, UINT nIndex, BOOL bSysMenu) 
         } else if (itemID == ID_SUBTITLES) {
             SetupSubtitlesSubMenu();
             pSubMenu = &m_subtitlesMenu;
+        } else if (itemID == ID_SUBTITLES_SECONDARY) {
+            SetupSecondarySubtitleSubMenu();
+            pSubMenu = &m_subtitlesSecondaryMenu;
         } else if (itemID == ID_VIDEO_STREAMS) {
             CString menuStr;
             menuStr.LoadString(GetPlaybackMode() == PM_DVD ? IDS_MENU_VIDEO_ANGLE : IDS_MENU_VIDEO_STREAM);
@@ -3806,10 +4016,13 @@ void CMainFrame::OnInitMenuPopup(CMenu* pPopupMenu, UINT nIndex, BOOL bSysMenu) 
     if (!AppIsThemeLoaded()) { //themed menus draw accelerators already, no need to append
         for (UINT i = 0; i < uiMenuCount; ++i) {
             UINT nID = pPopupMenu->GetMenuItemID(i);
+            //the dynamically named items not listed here (filters, shader presets, favorite discs, optical drives)
+            //have no accelerator, so the key.IsEmpty() && k < 0 test below already skips them
             if (nID == ID_SEPARATOR || nID == -1
                 || nID >= ID_FAVORITES_FILE_START && nID <= ID_FAVORITES_FILE_END
                 || nID >= ID_RECENT_FILE_START && nID <= ID_RECENT_FILE_END
                 || nID >= ID_SUBTITLES_SUBITEM_START && nID <= ID_SUBTITLES_SUBITEM_END
+                || nID >= ID_SUBTITLES_SECONDARY_SUBITEM_START && nID <= ID_SUBTITLES_SECONDARY_SUBITEM_END
                 || nID >= ID_NAVIGATE_JUMPTO_SUBITEM_START && nID <= ID_NAVIGATE_JUMPTO_SUBITEM_END) {
                 continue;
             }
@@ -3868,7 +4081,7 @@ void CMainFrame::OnInitMenuPopup(CMenu* pPopupMenu, UINT nIndex, BOOL bSysMenu) 
         INT_PTR i = 0, j = s.m_pnspresets.GetCount();
         for (; i < j; i++) {
             int k = 0;
-            CString label = s.m_pnspresets[i].Tokenize(_T(","), k);
+            CString label = SanitizeMenuLabel(s.m_pnspresets[i].Tokenize(_T(","), k));
             VERIFY(pPopupMenu->InsertMenu(ID_VIEW_RESET, MF_BYCOMMAND, ID_PANNSCAN_PRESETS_START + i, label));
             CMPCThemeMenu::fulfillThemeReqsItem(pPopupMenu, (UINT)(ID_PANNSCAN_PRESETS_START + i), true);
         }
@@ -3976,16 +4189,26 @@ void CMainFrame::OnMenuFilters()
 
 void CMainFrame::OnUpdatePlayerStatus(CCmdUI* pCmdUI)
 {
-    if (GetLoadState() == MLS::LOADING) {
+    const MLS loadState = GetLoadState();
+    // Only a message flagged to survive media loads (the API status message) may be
+    // shown outside the LOADED state; an ordinary transient message must not mask
+    // "Opening..." or a closing error while a load is in progress or has failed.
+    if (!m_tempstatus_msg.IsEmpty()
+            && (loadState == MLS::LOADED
+                || (m_bKeepTempStatusBarVisibleOnMediaLoad && loadState != MLS::CLOSING))) {
+        m_wndStatusBar.SetStatusMessage(m_tempstatus_msg);
+        if (loadState == MLS::LOADING && AfxGetAppSettings().bUseEnhancedTaskBar && m_pTaskbarList) {
+            m_pTaskbarList->SetProgressState(m_hWnd, TBPF_NOPROGRESS);
+        }
+        return;
+    }
+
+    if (loadState == MLS::LOADING) {
         m_wndStatusBar.SetStatusMessage(StrRes(IDS_CONTROLS_OPENING));
         if (AfxGetAppSettings().bUseEnhancedTaskBar && m_pTaskbarList) {
             m_pTaskbarList->SetProgressState(m_hWnd, TBPF_NOPROGRESS);
         }
-    } else if (GetLoadState() == MLS::LOADED) {
-        if (!m_tempstatus_msg.IsEmpty()) {
-            m_wndStatusBar.SetStatusMessage(m_tempstatus_msg);
-            return;
-        }
+    } else if (loadState == MLS::LOADED) {
         CString msg;
         if (m_fCapturing) {
             msg.LoadString(IDS_CONTROLS_CAPTURING);
@@ -4117,10 +4340,14 @@ void CMainFrame::OnUpdatePlayerStatus(CCmdUI* pCmdUI)
                     videoinfo.Append(m_statusbarVideoSize);
                 }
             }
-            if (s.bShowFPSInStatusbar && m_pCAP) {
+            if (s.bShowFPSInStatusbar) {
                 if (m_dSpeedRate != 1.0) {
-                    fpsinfo.Format(_T("%.2lf fps (%.2lfx)"), m_pCAP->GetFPS(), m_dSpeedRate);
-                } else {
+                    if (m_pCAP) {
+                        fpsinfo.Format(_T("%.2lf fps (%.2lfx)"), m_pCAP->GetFPS(), m_dSpeedRate);
+                    } else {
+                        fpsinfo.Format(_T("%.2lfx"), m_dSpeedRate);
+                    }
+                } else if (m_pCAP) {
                     fpsinfo.Format(_T("%.2lf fps"), m_pCAP->GetFPS());
                 }
             }
@@ -4176,7 +4403,7 @@ void CMainFrame::OnUpdatePlayerStatus(CCmdUI* pCmdUI)
         }
 
         m_wndStatusBar.SetStatusMessage(msg);
-    } else if (GetLoadState() == MLS::CLOSING) {
+    } else if (loadState == MLS::CLOSING) {
         m_wndStatusBar.SetStatusMessage(StrRes(IDS_CONTROLS_CLOSING));
         if (AfxGetAppSettings().bUseEnhancedTaskBar && m_pTaskbarList) {
             m_pTaskbarList->SetProgressState(m_hWnd, TBPF_NOPROGRESS);
@@ -4409,6 +4636,22 @@ LRESULT CMainFrame::OnFilePostOpenmedia(WPARAM wParam, LPARAM lParam)
 
     m_bSettingUpMenus = false;
 
+    // The device is open now, which is the one precondition DoTunerScan has.
+    // Consume the switch so a later open cannot start a second scan.
+    if (s.nCLSwitches & CLSW_DVBSCAN) {
+        s.nCLSwitches &= ~CLSW_DVBSCAN;
+        if (GetPlaybackMode() == PM_DIGITAL_CAPTURE) {
+            m_bHeadlessDVBScan = true;
+            StartHeadlessDVBScan();
+        } else {
+            // The default device is an analog one. It opened, but there is
+            // nothing to scan and nothing else would ever close the player.
+            TRACE(_T("/dvbscan: the capture device is not a digital one, abandoning the scan\n"));
+            AfxGetMyApp()->m_nExitCode = 1;
+            PostMessage(WM_CLOSE);
+        }
+    }
+
     return 0;
 }
 
@@ -4423,6 +4666,15 @@ LRESULT CMainFrame::OnOpenMediaFailed(WPARAM wParam, LPARAM lParam)
     if (USE_LOGGER(s)) {
         PLAYER_LOG(_T("CMainFrame::OnOpenMediaFailed (thread %lu)"), GetCurrentThreadId());
         FLUSH_LOGGER();
+    }
+
+    // The other way a headless scan can be left with nothing to wait for: the
+    // device was configured but would not open. Quit rather than sit idle.
+    if (AfxGetAppSettings().nCLSwitches & CLSW_DVBSCAN) {
+        TRACE(_T("/dvbscan: the capture device failed to open, abandoning the scan\n"));
+        AfxGetAppSettings().nCLSwitches &= ~CLSW_DVBSCAN;
+        AfxGetMyApp()->m_nExitCode = 1;
+        PostMessage(WM_CLOSE);
     }
 
     m_lastOMD.Free();
@@ -4504,6 +4756,12 @@ LRESULT CMainFrame::OnOpenMediaFailed(WPARAM wParam, LPARAM lParam)
         DoAfterPlaybackEvent();
     }
 
+    if (!bOpenNextInPlaylist) {
+        // Open failed and we are not chaining to another file: reveal the status bar (if a
+        // preset hides it) so the error message is visible, until the next media load.
+        ShowStatusBarForMessage();
+    }
+
     return 0;
 }
 
@@ -4538,6 +4796,7 @@ void CMainFrame::OnFilePostClosemedia(bool bNextIsQueued/* = false*/)
     m_wndStatsBar.RemoveAllLines();
     m_wndStatusBar.Clear();
     m_wndStatusBar.ShowTimer(false);
+    m_wndSeekBar.UpdateTime(); // clear the seekbar time section (durationless media skips SetRange's repaint)
     currentAudioLang.Empty();
     currentSubLang.Empty();
     m_OSD.SetRange(0);
@@ -4733,6 +4992,14 @@ void CMainFrame::OnStreamSubOnOff()
     }
 }
 
+void CMainFrame::OnSubtitlesAutoCopy()
+{
+    CAppSettings& s = AfxGetAppSettings();
+    s.bAutoCopySubtitleToClipboard = !s.bAutoCopySubtitleToClipboard;
+    ResetAutoCopySubtitle();
+    m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(s.bAutoCopySubtitleToClipboard ? IDS_OSD_AUTOCOPY_SUBTITLE_ON : IDS_OSD_AUTOCOPY_SUBTITLE_OFF));
+}
+
 void CMainFrame::OnDvdAngle(UINT nID)
 {
     if (GetLoadState() != MLS::LOADED) {
@@ -4889,6 +5156,9 @@ void CMainFrame::OnFileOpenQuick()
     if (!IsStateClosedOrLoaded() || !IsWindow(m_wndPlaylistBar)) {
         return;
     }
+    if (DeferIfNested(DeferredActionType::Open, [this] { OnFileOpenQuick(); })) {
+        return;
+    }
 
     CAppSettings& s = AfxGetAppSettings();
     CString filter;
@@ -4906,11 +5176,7 @@ void CMainFrame::OnFileOpenQuick()
     }
 
     CAtlList<CString> fns;
-
-    POSITION pos = fd.GetStartPosition();
-    while (pos) {
-        fns.AddTail(fd.GetNextPathName(pos));
-    }
+    FileDialogUtils::GetSelectedPaths(fd, fns);
 
     bool fMultipleFiles = false;
 
@@ -4938,12 +5204,15 @@ void CMainFrame::OnFileOpenQuick()
 
     m_wndPlaylistBar.Open(fns, fMultipleFiles);
 
-    OpenCurPlaylistItem();
+    PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
 }
 
 void CMainFrame::OnFileOpenmedia()
 {
     if (!IsStateClosedOrLoaded() || !IsWindow(m_wndPlaylistBar) || IsD3DFullScreenMode()) {
+        return;
+    }
+    if (DeferIfNested(DeferredActionType::Open, [this] { OnFileOpenmedia(); })) {
         return;
     }
 
@@ -4998,7 +5267,12 @@ void CMainFrame::OnFileOpenmedia()
 
         m_wndPlaylistBar.Open(filenames, dlg.HasMultipleFiles());
 
-        OpenCurPlaylistItem();
+        if (IsPlaylistEmpty()) {
+            m_closingmsg = L"Failed to add to playlist. Contact developers.";
+            m_wndStatusBar.SetStatusMessage(m_closingmsg);
+        } else {
+            OpenCurPlaylistItem();
+        }
     }
 }
 
@@ -5051,7 +5325,7 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
 
     if (pCDS->dwData != 0x6ABE51 || pCDS->cbData < sizeof(DWORD)) {
         if (s.hMasterWnd) {
-            ProcessAPICommand(pCDS);
+            ProcessAPICommand(pWnd ? pWnd->GetSafeHwnd() : nullptr, pCDS);
             return TRUE;
         } else {
             return FALSE;
@@ -5075,9 +5349,69 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
         cmdln.AddTail(str);
     }
 
+    QueueCommandLine(cmdln);
+
+    return TRUE;
+}
+
+// Queue a command line and return at once. Everything that acts on it probes the filesystem,
+// and a path on an unreachable share blocks that for half a minute. While it ran inside the
+// WM_COPYDATA handler the window was not pumping messages, so Windows marked it as not
+// responding and the other instances redirecting to us gave up and each opened a window of
+// their own (#4149). The arrival time travels with the command line, so a slow open cannot
+// make the next file of the same Explorer selection look like a new one. The Explorer drop
+// target (ShellDropTarget.cpp) comes in here too, with Explorer itself waiting on the return.
+void CMainFrame::QueueCommandLine(const CAtlList<CString>& cmdln)
+{
+    m_pendingCommandLines.emplace_back();
+    PendingCommandLine& pending = m_pendingCommandLines.back();
+    pending.tArrived = GetTickCount64();
+    pending.cmdln.AddTailList(&cmdln);
+    VERIFY(PostMessage(WM_MPC_CMDLINE));
+}
+
+LRESULT CMainFrame::OnCommandLineReceived(WPARAM wParam, LPARAM lParam)
+{
+    if (m_bProcessingCommandLine) {
+        // Re-entered through a nested message pump: opening and closing the graph both pump
+        // posted messages. The call already running drains the queue before it returns.
+        return 0;
+    }
+
+    m_bProcessingCommandLine = true;
+    while (!m_pendingCommandLines.empty()) {
+        PendingCommandLine& pending = m_pendingCommandLines.front();
+        ProcessCommandLine(pending.cmdln, pending.tArrived);
+        m_pendingCommandLines.pop_front();
+    }
+    m_bProcessingCommandLine = false;
+
+    return 0;
+}
+
+void CMainFrame::ProcessCommandLine(CAtlList<CString>& cmdln, ULONGLONG tArrived)
+{
+    // Re-checked because this now runs later than the message that carried the command line.
+    if (AfxGetMyApp()->m_fClosingState || m_bScanDlgOpened) {
+        return;
+    }
+    {
+        auto pCmdln = std::make_shared<CAtlList<CString>>();
+        pCmdln->AddTailList(&cmdln);
+        // may add to the playlist rather than open, so it is never discarded
+        if (DeferIfNested(DeferredActionType::Other, [this, pCmdln, tArrived] { ProcessCommandLine(*pCmdln, tArrived); })) {
+            return;
+        }
+    }
+
+    CAppSettings& s = AfxGetAppSettings();
+
     s.ParseCommandLine(cmdln);
 
     if (s.nCLSwitches & CLSW_SLAVE) {
+        m_lastApiVolume = GetVolume();
+        m_lastApiMute = IsMuted() ? 1 : 0;
+        m_hostIntApiVersion = 0; // new host: integer channel unconfirmed until it says HELLO
         SendAPICommand(CMD_CONNECT, L"%d", PtrToInt(GetSafeHwnd()));
         s.nCLSwitches &= ~CLSW_SLAVE;
     }
@@ -5140,7 +5474,7 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
 
     if ((s.nCLSwitches & CLSW_DVD) && !s.slFiles.IsEmpty()) {
         if (!CloseMediaBeforeOpen()) {
-            return TRUE;
+            return;
         }
         fSetForegroundWindow = true;
 
@@ -5177,9 +5511,25 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
         applyRandomizeSwitch();
         s.nCLSwitches &= ~CLSW_CD;
         PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
-    } else if (s.nCLSwitches & CLSW_DEVICE) {
-        PostMessage(WM_COMMAND, ID_FILE_OPENDEVICE);
-        s.nCLSwitches &= ~CLSW_DEVICE;
+    } else if (s.nCLSwitches & (CLSW_DEVICE | CLSW_DVBSCAN)) {
+        // OnFileOpendevice shows the capture options page and returns when no
+        // device is configured. Interactively that is a prompt; for a headless
+        // run it is a modal nobody can answer, and the process would sit there
+        // with no device, no scan and nothing to time out. Check the same
+        // condition first and fail the run instead.
+        if ((s.nCLSwitches & CLSW_DVBSCAN) && s.iDefaultCaptureDevice == 0 &&
+                s.strAnalogVideo == L"dummy" && s.strAnalogAudio == L"dummy") {
+            TRACE(_T("/dvbscan: no capture device configured, nothing to scan\n"));
+            s.nCLSwitches &= ~CLSW_DVBSCAN;
+            AfxGetMyApp()->m_nExitCode = 1;
+            PostMessage(WM_CLOSE);
+        } else {
+            // /dvbscan implies opening the capture device, because DoTunerScan
+            // only runs in PM_DIGITAL_CAPTURE. CLSW_DVBSCAN is deliberately
+            // left set: OnFilePostOpenmedia consumes it once the device is up.
+            PostMessage(WM_COMMAND, ID_FILE_OPENDEVICE);
+            s.nCLSwitches &= ~CLSW_DEVICE;
+        }
     } else if (!s.slFiles.IsEmpty()) {
         CAtlList<CString> sl;
         sl.AddTailList(&s.slFiles);
@@ -5209,13 +5559,24 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
             // ToDo: open indirectly
             OpenMedia(p);
         } else {
-            ULONGLONG tcnow = GetTickCount64();
-            if (m_dwLastRun && ((tcnow - m_dwLastRun) < s.iRedirectOpenToAppendThreshold)) {
+            // When the command line reached us, not when we got round to acting on it: an open
+            // that took a long time must not make the next file of the same selection, which
+            // arrived while we were busy, look like the start of a new one.
+            const ULONGLONG tcnow = tArrived;
+            // Opening a multi-file selection in Explorer spawns one process per file. Those arrive here in
+            // arbitrary order, so the entries added by the second and later ones are sorted back into place.
+            bool bSameSelection = m_dwLastRun && ((tcnow - m_dwLastRun) < s.iRedirectOpenToAppendThreshold);
+            if (bSameSelection) {
                 s.nCLSwitches |= CLSW_ADD;
             }
             m_dwLastRun = tcnow;
+            bool bRandomize = !!(s.nCLSwitches & CLSW_RANDOMIZE);
 
-            if ((s.nCLSwitches & CLSW_ADD) && !IsPlaylistEmpty()) {             
+            if ((s.nCLSwitches & CLSW_ADD) && !IsPlaylistEmpty()) {
+                if (!bSameSelection) { // a new selection starts at the current end of the playlist
+                    m_nLastAppendSelectionIndex = (int)m_wndPlaylistBar.GetCount();
+                }
+
                 POSITION pos2 = sl.GetHeadPosition();
                 while (pos2) {
                     CString fn = sl.GetNext(pos2);
@@ -5239,8 +5600,18 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
                     }
                     PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
                 }
+
+                // Done last so that it does not interfere with the item selected above. Sorting only moves
+                // list nodes around, so the playlist position stays on the same item.
+                if (bSameSelection && !bRandomize) {
+                    m_wndPlaylistBar.SortByPathFrom(m_nLastAppendSelectionIndex);
+                }
             } else {
                 fSetForegroundWindow = true;
+                // The playlist gets replaced below and its first item starts playing. The rest of
+                // the selection is sorted in under it, so the playing item stays on top: sorting
+                // from 0 moved it into the middle and everything sorted before it never played.
+                m_nLastAppendSelectionIndex = 1;
 
                 if (GetMediaState() == State_Running) {
                     MediaControlPause(true);
@@ -5308,6 +5679,9 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
     } else if (s.nCLSwitches & CLSW_PRESET3) {
         SendMessage(WM_COMMAND, ID_VIEW_PRESETS_NORMAL);
         s.nCLSwitches &= ~CLSW_PRESET3;
+    } else if (s.nCLSwitches & CLSW_PRESET4) {
+        SendMessage(WM_COMMAND, ID_VIEW_PRESETS_CUSTOM);
+        s.nCLSwitches &= ~CLSW_PRESET4;
     }
     if (s.nCLSwitches & CLSW_VOLUME) {
         if (IsMuted()) {
@@ -5326,8 +5700,6 @@ BOOL CMainFrame::OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCDS)
     if (fSetForegroundWindow && !(s.nCLSwitches & CLSW_NOFOCUS)) {
         SetForegroundWindow();
     }
-
-    return TRUE;
 }
 
 int CALLBACK BrowseCallbackProc(HWND hwnd, UINT uMsg, LPARAM lp, LPARAM pData)
@@ -5396,6 +5768,9 @@ void CMainFrame::OnFileOpendevice()
     if (!IsStateClosedOrLoaded()) {
         return;
     }
+    if (DeferIfNested(DeferredActionType::Open, [this] { OnFileOpendevice(); })) {
+        return;
+    }
     if (!m_pAMTuner) { // no need to close if changing channel
         if (!CloseMediaBeforeOpen()) {
             return;
@@ -5431,6 +5806,9 @@ void CMainFrame::OnFileOpenOpticalDisk(UINT nID)
     if (!IsStateClosedOrLoaded()) {
         return;
     }
+    if (DeferIfNested(DeferredActionType::Open, [this, nID] { OnFileOpenOpticalDisk(nID); })) {
+        return;
+    }
 
     nID -= ID_FILE_OPEN_OPTICAL_DISK_START;
 
@@ -5464,7 +5842,7 @@ void CMainFrame::OnFileOpenOpticalDisk(UINT nID)
                 }
 
                 m_wndPlaylistBar.Open(sl, true);
-                OpenCurPlaylistItem();
+                PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
             }
             break;
         }
@@ -5592,6 +5970,16 @@ bool CMainFrame::IsAudioFilename(CString filename)
 
 void CMainFrame::OnDropFiles(CAtlList<CStringW>& slFiles, DROPEFFECT dropEffect)
 {
+    {
+        auto pFiles = std::make_shared<CAtlList<CStringW>>();
+        pFiles->AddTailList(&slFiles);
+        // an append keeps its items, so it is never discarded
+        const auto type = (dropEffect & DROPEFFECT_APPEND) ? DeferredActionType::Other : DeferredActionType::Open;
+        if (DeferIfNested(type, [this, pFiles, dropEffect] { OnDropFiles(*pFiles, dropEffect); })) {
+            return;
+        }
+    }
+
     SetForegroundWindow();
 
     if (slFiles.IsEmpty()) {
@@ -5655,7 +6043,7 @@ void CMainFrame::OnDropFiles(CAtlList<CStringW>& slFiles, DROPEFFECT dropEffect)
             CString statusmsg(static_cast<LPCTSTR>(fn));
             SendStatusMessage(statusmsg + ResStr(IDS_SUB_LOADED_SUCCESS), 3000);
         } else {
-            SendStatusMessage(_T("Failed to load subtitle file"), 3000);
+            SendStatusMessage(_T("Failed to load subtitle file"), 3000, true);
         }
         return;
     }
@@ -5671,7 +6059,7 @@ void CMainFrame::OnDropFiles(CAtlList<CStringW>& slFiles, DROPEFFECT dropEffect)
         }
         if (ProcessYoutubeDLURL(slFiles.GetHead(), bAppend)) {
             if (!bAppend) {
-                OpenCurPlaylistItem();
+                PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
             }
             return;
         } else if (IsOnYDLWhitelist(slFiles.GetHead())) {
@@ -5861,18 +6249,26 @@ bool CMainFrame::GetDIB(BYTE** ppData, long& size, bool fSilent)
     return true;
 }
 
-void CMainFrame::SaveDIB(LPCTSTR fn, BYTE* pData, long size)
-{
-    CPath path(fn);
+#if MPC_SMTC_VIDEO_THUMBNAIL
+// Callback for stb_image_write to append to vector
+static void stbi_write_to_vector(void* context, void* data, int size) {
+    std::vector<BYTE>* vec = (std::vector<BYTE>*)context;
+    size_t oldSize = vec->size();
+    vec->resize(oldSize + size);
+    memcpy(vec->data() + oldSize, data, size);
+}
+#endif
 
+BYTE* CMainFrame::ConvertDIBTo24bppRGB(BYTE* pData, long size, int& outWidth, int& outHeight, int& outPitch)
+{
     PBITMAPINFO bi = reinterpret_cast<PBITMAPINFO>(pData);
     PBITMAPINFOHEADER bih = &bi->bmiHeader;
     int bpp = bih->biBitCount;
 
     if (bpp != 16 && bpp != 24 && bpp != 32) {
-        AfxMessageBox(IDS_SCREENSHOT_ERROR, MB_ICONWARNING | MB_OK, 0);
-        return;
+        return nullptr;
     }
+
     bool topdown = (bih->biHeight < 0);
     int w = bih->biWidth;
     int h = abs(bih->biHeight);
@@ -5880,13 +6276,29 @@ void CMainFrame::SaveDIB(LPCTSTR fn, BYTE* pData, long size)
     int dstpitch = (w * 3 + 3) / 4 * 4; // round w * 3 to next multiple of 4
 
     BYTE* p = DEBUG_NEW BYTE[dstpitch * h];
-
     const BYTE* src = pData + sizeof(*bih);
 
     if (topdown) {
         BitBltFromRGBToRGB(w, h, p, dstpitch, 24, (BYTE*)src, srcpitch, bpp);
     } else {
         BitBltFromRGBToRGB(w, h, p, dstpitch, 24, (BYTE*)src + srcpitch * (h - 1), -srcpitch, bpp);
+    }
+
+    outWidth = w;
+    outHeight = h;
+    outPitch = dstpitch;
+    return p;
+}
+
+void CMainFrame::SaveDIB(LPCTSTR fn, BYTE* pData, long size)
+{
+    CPath path(fn);
+
+    int w, h, dstpitch;
+    BYTE* p = ConvertDIBTo24bppRGB(pData, size, w, h, dstpitch);
+    if (!p) {
+        AfxMessageBox(IDS_SCREENSHOT_ERROR, MB_ICONWARNING | MB_OK, 0);
+        return;
     }
 
     {
@@ -5962,6 +6374,53 @@ void CMainFrame::SaveDIB(LPCTSTR fn, BYTE* pData, long size)
 
     SendStatusMessage(m_wndStatusBar.PreparePathStatusMessage(path), 3000);
 }
+
+#if MPC_SMTC_VIDEO_THUMBNAIL
+bool CMainFrame::CaptureVideoThumbnail(std::vector<BYTE>& thumbnail)
+{
+    // Get the current video frame as DIB
+    std::vector<BYTE> dib;
+    CString errmsg;
+    HRESULT hr = GetCurrentFrame(dib, errmsg);
+    if (FAILED(hr) || dib.empty()) {
+        return false;
+    }
+
+    // Convert DIB to 24bpp BGR
+    int w, h, dstpitch;
+    BYTE* bgr = ConvertDIBTo24bppRGB(dib.data(), (long)dib.size(), w, h, dstpitch);
+    if (!bgr) {
+        return false;
+    }
+
+    // Downscale to at most 320 pixels wide, preserving aspect ratio
+    int tw = w;
+    int th = h;
+    if (tw > 320) {
+        th = std::max(1, MulDiv(h, 320, w));
+        tw = 320;
+    }
+
+    // Allocate buffer for RGB output (tightly packed, no padding)
+    int rgbPitch = tw * 3;
+    BYTE* rgb = DEBUG_NEW BYTE[rgbPitch * th];
+
+    // Downscale and convert BGR to RGB using stb_image_resize2
+    STBIR_RESIZE resize;
+    stbir_resize_init(&resize, bgr, w, h, dstpitch, rgb, tw, th, rgbPitch, STBIR_BGR, STBIR_TYPE_UINT8);
+    stbir_set_pixel_layouts(&resize, STBIR_BGR, STBIR_RGB);
+    stbir_resize_extended(&resize);
+
+    delete[] bgr;
+
+    // Encode to JPEG using stb_image_write
+    int quality = AfxGetAppSettings().nJpegQuality;
+    int result = stbi_write_jpg_to_func(stbi_write_to_vector, &thumbnail, tw, th, 3, rgb, quality);
+
+    delete[] rgb;
+    return result != 0;
+}
+#endif
 
 HRESULT GetBasicVideoFrame(IBasicVideo* pBasicVideo, std::vector<BYTE>& dib) {
     // IBasicVideo::GetCurrentImage() gives the original frame
@@ -6284,9 +6743,18 @@ void CMainFrame::SaveThumbnails(LPCTSTR fn)
     double fontscale = width / 1280.0;
     int fontsize = (int)(fontscale * 16);
     const int infoheight = 4 * fontsize + 6 + 2 * margin;
-    int height = width * szVideoARCorrected.cy / szVideoARCorrected.cx * rows / cols + infoheight;
+    // Values the dialog accepts (width 3840, 40 rows, 1 column) on a portrait video
+    // make width * height * 4 wrap in int, so size the sheet in 64 bit and refuse
+    // anything a bitmap cannot hold.
+    const LONGLONG llHeight = (LONGLONG)width * szVideoARCorrected.cy / szVideoARCorrected.cx * rows / cols + infoheight;
+    const LONGLONG llImageSize = (LONGLONG)width * llHeight * 4;
+    if (llHeight <= 0 || llHeight > 32767 || llImageSize > INT_MAX - (LONGLONG)sizeof(BITMAPINFOHEADER)) {
+        AfxMessageBox(IDS_OUT_OF_MEMORY, MB_ICONWARNING | MB_OK, 0);
+        return;
+    }
+    int height = (int)llHeight;
 
-    int dibsize = sizeof(BITMAPINFOHEADER) + width * height * 4;
+    int dibsize = sizeof(BITMAPINFOHEADER) + (int)llImageSize;
 
     CAutoVectorPtr<BYTE> dib;
     if (!dib.Allocate(dibsize)) {
@@ -6338,16 +6806,19 @@ void CMainFrame::SaveThumbnails(LPCTSTR fn)
         return;
     }
 
+    // Allocate before muting, so a failure here does not leave the player silent
+    std::unique_ptr<BYTE[]> thumb(new(std::nothrow) BYTE[szThumbnail.cx * szThumbnail.cy * 4]);
+    if (!thumb) {
+        AfxMessageBox(IDS_OUT_OF_MEMORY, MB_ICONWARNING | MB_OK, 0);
+        return;
+    }
+
     m_nVolumeBeforeFrameStepping = m_wndToolBar.Volume;
     if (m_pBA) {
         m_pBA->put_Volume(-10000);
     }
 
     // Draw the thumbnails
-    std::unique_ptr<BYTE[]> thumb(new(std::nothrow) BYTE[szThumbnail.cx * szThumbnail.cy * 4]);
-    if (!thumb) {
-        return;
-    }
 
     int pics = cols * rows;
     REFERENCE_TIME rtInterval = rtDur / (pics + 1LL);
@@ -6883,16 +7354,19 @@ void CMainFrame::OnFileSubtitlesLoad()
     CFileDialog fd(TRUE, nullptr, nullptr, dwFlags, filters, GetModalParent());
 
     OPENFILENAME& ofn = fd.GetOFN();
-    // Provide a buffer big enough to hold 16 paths (which should be more than enough)
+    // Provide a buffer big enough to hold 16 paths (which should be more than enough).
+    // Only the old style dialog falls back to it, GetSelectedPaths() normally reads the
+    // selection straight from the shell interface.
     const int nBufferSize = 16 * (MAX_PATH + 1) + 1;
     CString filenames;
     ofn.lpstrFile = filenames.GetBuffer(nBufferSize);
     ofn.nMaxFile = nBufferSize;
     // Set the current file directory as default folder
     CString curfile = m_wndPlaylistBar.GetCurFileName();
+    CPathW defaultDir; // must outlive DoModal(), ofn.lpstrInitialDir points into it
     if (!PathUtils::IsURL(curfile)) {
         ExtendMaxPathLengthIfNeeded(curfile, true);
-        CPathW defaultDir(curfile);
+        defaultDir = curfile.GetString();
         defaultDir.RemoveFileSpec();
         if (!defaultDir.m_strPath.IsEmpty() && defaultDir.IsDirectory()) {
             ofn.lpstrInitialDir = defaultDir.m_strPath;
@@ -6901,9 +7375,11 @@ void CMainFrame::OnFileSubtitlesLoad()
 
     if (fd.DoModal() == IDOK) {
         bool bFirstFile = true;
-        POSITION pos = fd.GetStartPosition();
+        CAtlList<CString> subfiles;
+        FileDialogUtils::GetSelectedPaths(fd, subfiles);
+        POSITION pos = subfiles.GetHeadPosition();
         while (pos) {
-            CString subfile = fd.GetNextPathName(pos);
+            const CString& subfile = subfiles.GetNext(pos);
             if (m_pDVS) {
                 if (SUCCEEDED(m_pDVS->put_FileName((LPWSTR)(LPCWSTR)subfile))) {
                     m_pDVS->put_SelectedLanguage(0);
@@ -7072,6 +7548,139 @@ void CMainFrame::SubtitlesSave(const TCHAR* directory, bool silent)
             s.MRU.AddSubToCurrent(subPath);
         }
     }
+}
+
+// Guards against copying typesetting rather than dialogue; generous enough for
+// ordinary subtitles, which are a handful of lines at most.
+static const int MAX_AUTOCOPY_SUBTITLE_LINES = 8;
+static const int MAX_AUTOCOPY_SUBTITLE_LENGTH = 1000;
+// No line of dialogue is on screen for less time than this, while animation and
+// karaoke effects are built from events that are much shorter.
+static const REFERENCE_TIME MIN_AUTOCOPY_SUBTITLE_DURATION = 250 * 10000i64;
+
+static CStringW StripMarkupTags(CStringW str)
+{
+    int i = 0;
+    while ((i = str.Find(L'<', i)) >= 0) {
+        // only remove spans that look like markup tags, e.g. <i> or </font>
+        WCHAR c = i + 1 < str.GetLength() ? str[i + 1] : L'\0';
+        if (c != L'/' && !iswalpha(c)) {
+            i++;
+            continue;
+        }
+        int j = str.Find(L'>', i + 1);
+        if (j < 0) {
+            break;
+        }
+        str.Delete(i, j - i + 1);
+    }
+    return str;
+}
+
+// Copies the subtitle shown at rtNow to the clipboard and returns the time the
+// caller should call again: the start of the next subtitle segment, since
+// nothing can change before then.
+REFERENCE_TIME CMainFrame::CopyCurrentSubtitleToClipboard(REFERENCE_TIME rtNow)
+{
+    const CAppSettings& s = AfxGetAppSettings();
+    ASSERT(s.bAutoCopySubtitleToClipboard);
+    if (!s.fEnableSubtitles || !m_pCAP) {
+        return rtNow;
+    }
+
+    double fps = m_pCAP->GetFPS();
+    if (fps <= 0.0) {
+        fps = 25.0;
+    }
+    const REFERENCE_TIME rtDelay = (REFERENCE_TIME)m_pCAP->GetSubtitleDelay() * 10000; // ms -> reference time
+    const REFERENCE_TIME rtSub = rtNow - rtDelay;
+
+    CStringW strText;
+    REFERENCE_TIME rtNext;
+    {
+        CAutoLock cAutoLock(&m_csSubLock);
+
+        auto pRTS = dynamic_cast<CRenderedTextSubtitle*>((ISubStream*)m_pCurrentSubInput.pSubStream);
+        if (!pRTS) {
+            return rtNow;
+        }
+
+        int iSegment = -1, nSegments = 0;
+        const STSSegment* pSeg = pRTS->SearchSubs(rtSub, fps, &iSegment, &nSegments);
+
+        int iNext;
+        if (pSeg) {
+            iNext = iSegment + 1;
+        } else {
+            // between or before segments: find the first one starting after now
+            int lo = 0, hi = nSegments;
+            while (lo < hi) {
+                int mid = (lo + hi) / 2;
+                if (pRTS->TranslateSegmentStart(mid, fps) > rtSub) {
+                    hi = mid;
+                } else {
+                    lo = mid + 1;
+                }
+            }
+            iNext = lo;
+        }
+        if (iNext < nSegments) {
+            rtNext = pRTS->TranslateSegmentStart(iNext, fps) + rtDelay;
+        } else if (m_pCurrentSubInput.pSourceFilter) {
+            rtNext = rtNow; // embedded subtitles: more can still be added while demuxing
+        } else {
+            rtNext = _I64_MAX;
+        }
+
+        if (!pSeg) {
+            m_nLastCopiedSubSegment = -1;
+            return rtNext;
+        }
+        if (iSegment == m_nLastCopiedSubSegment) {
+            return rtNext;
+        }
+        m_nLastCopiedSubSegment = iSegment;
+
+        // Typeset and karaoke effects can put hundreds of fragments on screen
+        // at the same instant, often a single character each. That is artwork
+        // rather than dialogue, and copying it only fills the clipboard with
+        // noise. Judge the text that results rather than the number of events,
+        // because a heavily typeset scene is mostly positioning and drawing
+        // commands that carry no text at all.
+        int nLines = 0;
+        for (size_t i = 0; i < pSeg->subs.GetCount(); i++) {
+            int subIndex = pSeg->subs[i];
+            if (subIndex < 0 || subIndex >= (int)pRTS->GetCount()) {
+                continue;
+            }
+            if (pRTS->TranslateEnd(subIndex, fps) - pRTS->TranslateStart(subIndex, fps) < MIN_AUTOCOPY_SUBTITLE_DURATION) {
+                continue;
+            }
+            CStringW line = StripMarkupTags(pRTS->GetStrW(subIndex));
+            line.Trim();
+            if (line.IsEmpty()) {
+                continue;
+            }
+            if (++nLines > MAX_AUTOCOPY_SUBTITLE_LINES
+                    || strText.GetLength() + line.GetLength() > MAX_AUTOCOPY_SUBTITLE_LENGTH) {
+                strText.Empty();
+                break;
+            }
+            if (!strText.IsEmpty()) {
+                strText += L'\n';
+            }
+            strText += line;
+        }
+    }
+
+    // Clipboard access can block on other applications, keep it outside of m_csSubLock
+    if (!strText.IsEmpty()) {
+        strText.Replace(L"\n", L"\r\n");
+        CClipboard clipboard(this);
+        clipboard.SetText(CString(strText));
+    }
+
+    return rtNext;
 }
 
 void CMainFrame::OnUpdateFileSubtitlesSave(CCmdUI* pCmdUI)
@@ -7791,13 +8400,6 @@ void CMainFrame::OnViewResetDefault()
     m_OSD.DisplayMessage(OSD_TOPRIGHT, ResStr(IDS_OSD_RS_RESET_DEFAULT));
 }
 
-void CMainFrame::OnViewResetOptimal()
-{
-    CRenderersSettings& r = AfxGetAppSettings().m_RenderersSettings;
-    r.m_AdvRendSets.SetOptimal();
-    m_OSD.DisplayMessage(OSD_TOPRIGHT, ResStr(IDS_OSD_RS_RESET_OPTIMAL));
-}
-
 void CMainFrame::OnViewFullscreenGUISupport()
 {
     CRenderersSettings& r = AfxGetAppSettings().m_RenderersSettings;
@@ -8172,6 +8774,9 @@ void CMainFrame::OnViewPlaylist()
     m_controls.ToggleControl(CMainFrameControls::Panel::PLAYLIST);
     m_wndPlaylistBar.SetHiddenDueToFullscreen(false);
     UpdatePlaylistButton();
+    if (m_controls.ControlChecked(CMainFrameControls::Panel::PLAYLIST)) {
+        m_wndPlaylistBar.EnsureCurrentVisible();
+    }
 }
 
 void CMainFrame::OnUpdateViewPlaylist(CCmdUI* pCmdUI)
@@ -8185,6 +8790,7 @@ void CMainFrame::OnPlaylistToggleShuffle() {
     m_wndPlaylistBar.m_pl.SetShuffle(s.bShufflePlaylistItems);
     m_wndToolBar.SetShuffle(s.bShufflePlaylistItems);
     m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(s.bShufflePlaylistItems ? IDS_SHUFFLE_ON : IDS_SHUFFLE_OFF));
+    m_media_trans_control.SetShuffleEnabled(s.bShufflePlaylistItems);
 }
 
 void CMainFrame::OnViewEditListEditor()
@@ -8317,8 +8923,42 @@ void CMainFrame::OnUpdateViewDebugShaders(CCmdUI* pCmdUI)
     pCmdUI->SetCheck(dlg && dlg->m_hWnd && dlg->IsWindowVisible());
 }
 
+void CMainFrame::OnViewColorControls()
+{
+    auto& dlg = m_pColorControls;
+    if (dlg && !dlg->m_hWnd) {
+        // something has destroyed the dialog and we didn't know about it
+        dlg = nullptr;
+    }
+    if (!dlg) {
+        // dialog doesn't exist - create and show it
+        dlg = std::make_unique<CColorControlsDlg>();
+        dlg->ShowWindow(SW_SHOW);
+    } else if (dlg->IsWindowVisible()) {
+        if (dlg->IsIconic()) {
+            // dialog is visible but iconic - restore it
+            VERIFY(dlg->ShowWindow(SW_RESTORE));
+        } else {
+            // dialog is visible and not iconic - destroy it
+            VERIFY(dlg->DestroyWindow());
+            ASSERT(!dlg->m_hWnd);
+            dlg = nullptr;
+        }
+    } else {
+        // dialog is not visible - show it
+        VERIFY(!dlg->ShowWindow(SW_SHOW));
+    }
+}
+
+void CMainFrame::OnUpdateViewColorControls(CCmdUI* pCmdUI)
+{
+    const auto& dlg = m_pColorControls;
+    pCmdUI->SetCheck(dlg && dlg->m_hWnd && dlg->IsWindowVisible());
+}
+
 void CMainFrame::OnViewMinimal()
 {
+    m_nActiveViewPreset = ID_VIEW_PRESETS_MINIMAL;
     SetCaptionState(MODE_BORDERLESS);
     m_controls.SetToolbarsSelection(CS_NONE, true);
 }
@@ -8329,6 +8969,7 @@ void CMainFrame::OnUpdateViewMinimal(CCmdUI* pCmdUI)
 
 void CMainFrame::OnViewCompact()
 {
+    m_nActiveViewPreset = ID_VIEW_PRESETS_COMPACT;
     SetCaptionState(MODE_FRAMEONLY);
     m_controls.SetToolbarsSelection(CS_SEEKBAR, true);
 }
@@ -8337,14 +8978,103 @@ void CMainFrame::OnUpdateViewCompact(CCmdUI* pCmdUI)
 {
 }
 
+UINT CMainFrame::GetNormalPresetCS() const
+{
+    return CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR;
+}
+
 void CMainFrame::OnViewNormal()
 {
+    m_nActiveViewPreset = ID_VIEW_PRESETS_NORMAL;
     SetCaptionState(MODE_SHOWCAPTIONMENU);
-    m_controls.SetToolbarsSelection(CS_SEEKBAR | CS_TOOLBAR | CS_STATUSBAR, true);
+    m_controls.SetToolbarsSelection(GetNormalPresetCS(), true);
+}
+
+void CMainFrame::ShowStatusBarForMessage()
+{
+    // Only relevant when the active preset hides the status bar (check the user's nCS, not the
+    // effective/forced state). The bar stays revealed until the next media load.
+    if ((AfxGetAppSettings().nCS & CS_STATUSBAR) || m_bStatusBarForcedForMessage) {
+        return;
+    }
+    m_bStatusBarForcedForMessage = true;
+    UpdateControlState(UPDATE_CONTROLS_VISIBILITY);
+}
+
+void CMainFrame::RestoreStatusBarMessageHold()
+{
+    if (m_bStatusBarForcedForMessage) {
+        m_bStatusBarForcedForMessage = false;
+        UpdateControlState(UPDATE_CONTROLS_VISIBILITY);
+    }
+}
+
+void CMainFrame::SetClosingError(const CString& msg)
+{
+    m_closingmsg = msg;
+    ShowStatusBarForMessage(); // reveal the status bar (if a preset hides it) so the error is visible
+}
+
+void CMainFrame::SetClosingError(UINT nIDmsg)
+{
+    CString msg;
+    msg.LoadString(nIDmsg);
+    SetClosingError(msg);
+}
+
+void CMainFrame::ApplyTimeOnSeekBarChange()
+{
+    // Reflect "Always"/"Never" suppression of the status-bar time and refresh the seekbar.
+    m_wndStatusBar.Relayout();
+    m_wndSeekBar.UpdateTime();
+    m_wndSeekBar.Invalidate();
 }
 
 void CMainFrame::OnUpdateViewNormal(CCmdUI* pCmdUI)
 {
+}
+
+void CMainFrame::OnViewCustom()
+{
+    m_nActiveViewPreset = ID_VIEW_PRESETS_CUSTOM;
+    const CAppSettings& s = AfxGetAppSettings();
+    SetCaptionState(static_cast<MpcCaptionState>(s.nCustomPresetCaption));
+    m_controls.SetToolbarsSelection(s.nCustomPresetControlState, true);
+}
+
+void CMainFrame::OnUpdateViewCustom(CCmdUI* pCmdUI)
+{
+}
+
+void CMainFrame::ApplyCustomPresetChange()
+{
+    // If the Custom preset is the active view, re-apply it so edits on the settings page take effect
+    // immediately. Tracked explicitly (not inferred from nCS) so it still works after the user has
+    // toggled an individual bar since selecting the preset (#3256).
+    if (m_nActiveViewPreset == ID_VIEW_PRESETS_CUSTOM) {
+        OnViewCustom();
+    }
+}
+
+void CMainFrame::ApplyStartupPreset()
+{
+    // Applied once at launch (from InitInstance). STARTUP_PRESET_REMEMBER keeps the restored control state.
+    switch (AfxGetAppSettings().nStartupPreset) {
+        case STARTUP_PRESET_MINIMAL:
+            OnViewMinimal();
+            break;
+        case STARTUP_PRESET_COMPACT:
+            OnViewCompact();
+            break;
+        case STARTUP_PRESET_NORMAL:
+            OnViewNormal();
+            break;
+        case STARTUP_PRESET_CUSTOM:
+            OnViewCustom();
+            break;
+        default:
+            break;
+    }
 }
 
 void CMainFrame::OnViewFullscreen()
@@ -9079,7 +9809,7 @@ void CMainFrame::OnPlayPlay()
 
     if (IsStateClosed()) {
         m_bFirstPlay = false;
-        OpenCurPlaylistItem();
+        PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
         return;
     }
 
@@ -9299,14 +10029,20 @@ void CMainFrame::OnPlayStop(bool is_closing)
                 MediaControlStopPreview();
             }
 
-            if (m_pAMNS && m_pFSF) {
-                // After pause or stop the netshow url source filter won't continue
-                // on the next play command, unless we cheat it by setting the file name again.
-                WCHAR* pFN = nullptr;
-                AM_MEDIA_TYPE mt;
-                if (SUCCEEDED(m_pFSF->GetCurFile(&pFN, &mt)) && pFN && *pFN) {
-                    m_pFSF->Load(pFN, nullptr);
-                    CoTaskMemFree(pFN);
+            if (!is_closing && m_pAMNS && m_pFSF) {
+                CComQIPtr<IBaseFilter> pBF = m_pFSF;
+                if (pBF) {
+                    CLSID clsid = GetCLSID(pBF);
+                    if (clsid == CLSID_NetShowSource) {
+                        // After pause or stop the netshow url source filter won't continue
+                        // on the next play command, unless we cheat it by setting the file name again.
+                        WCHAR* pFN = nullptr;
+                        AM_MEDIA_TYPE mt;
+                        if (SUCCEEDED(m_pFSF->GetCurFile(&pFN, &mt)) && pFN && *pFN) {
+                            m_pFSF->Load(pFN, nullptr);
+                            CoTaskMemFree(pFN);
+                        }
+                    }
                 }
             }
         } else if (GetPlaybackMode() == PM_DVD) {
@@ -9342,15 +10078,19 @@ void CMainFrame::OnPlayStop(bool is_closing)
         }
         m_nStepForwardCount = 0;
     } else if (GetLoadState() == MLS::CLOSING) {
-        MediaControlStop(true);
+        // graph will be stopped in CloseMediaPrivate()
     }
 
-    m_nLoops = 0;
+    if (m_bKeepLoopCountOnStop) {
+        m_bKeepLoopCountOnStop = false;
+    } else {
+        m_nLoops = 0;
+    }
 
-    if (m_hWnd) {
+    if (!is_closing && m_hWnd) {
         MoveVideoWindow();
 
-        if (!is_closing && GetLoadState() == MLS::LOADED) {
+        if (GetLoadState() == MLS::LOADED) {
             __int64 start, stop;
             m_wndSeekBar.GetRange(start, stop);
             if (!IsPlaybackCaptureMode()) {
@@ -9718,6 +10458,8 @@ void CMainFrame::SetPlayingRate(double rate)
         CString strODSMessage;
         strODSMessage.Format(IDS_OSD_SPEED, rate);
         m_OSD.DisplayMessage(OSD_TOPRIGHT, strODSMessage);
+        m_media_trans_control.SetPlaybackRate(rate);
+        MediaTransportControlUpdateTimeline(true);
     }
 }
 
@@ -9919,6 +10661,8 @@ void CMainFrame::OnPlayResetRate()
         CString strODSMessage;
         strODSMessage.Format(IDS_OSD_SPEED, m_dSpeedRate);
         m_OSD.DisplayMessage(OSD_TOPRIGHT, strODSMessage);
+        m_media_trans_control.SetPlaybackRate(m_dSpeedRate);
+        MediaTransportControlUpdateTimeline(true);
     }
 }
 
@@ -9945,10 +10689,12 @@ void CMainFrame::SetSubtitleDelay(int delay_ms, bool relative)
 {
     if (!m_pCAP && !m_pDVS) {
         if (GetLoadState() == MLS::LOADED) {
-            SendStatusMessage(L"Delay is not supported by current subtitle renderer", 3000);
+            SendStatusMessage(L"Delay is not supported by current subtitle renderer", 3000, true);
         }
         return;
     }
+
+    ResetAutoCopySubtitle(); // the new delay moves the segment boundaries
 
     if (m_pDVS) {
         int currentDelay, speedMul, speedDiv;
@@ -9964,7 +10710,7 @@ void CMainFrame::SetSubtitleDelay(int delay_ms, bool relative)
     else {
         ASSERT(m_pCAP != nullptr);
         if (m_pSubStreams.IsEmpty()) {
-            SendStatusMessage(StrRes(IDS_SUBTITLES_ERROR), 3000);
+            SendStatusMessage(StrRes(IDS_SUBTITLES_ERROR), 3000, true);
             return;
         }
         if (relative) {
@@ -10006,6 +10752,7 @@ void CMainFrame::OnPlayFiltersCopyToClipboard()
     for (int i = 2, count = m_filtersMenu.GetMenuItemCount(); i < count; i++) {
         CString filterName;
         m_filtersMenu.GetMenuString(i, filterName, MF_BYPOSITION);
+        filterName.Replace(_T("&&"), _T("&")); //the label is escaped for the menu, this list is plain text
         filtersList.AppendFormat(_T("  - %s\r\n"), filterName.GetString());
     }
 
@@ -10080,7 +10827,14 @@ void CMainFrame::OnPlayFilters(UINT nID)
 {
     //ShowPPage(m_spparray[nID - ID_FILTERS_SUBITEM_START], m_hWnd);
 
-    CComPtr<IUnknown> pUnk = m_pparray[nID - ID_FILTERS_SUBITEM_START];
+    // the command id can come from outside the menu (web interface, API), and the
+    // array is only filled once the filters submenu has been built
+    size_t i = nID - ID_FILTERS_SUBITEM_START;
+    if (i >= m_pparray.GetCount()) {
+        return;
+    }
+
+    CComPtr<IUnknown> pUnk = m_pparray[i];
 
     FilterSettings(pUnk, GetModalParent());
 }
@@ -10390,6 +11144,61 @@ void CMainFrame::OnPlaySubtitles(UINT nID)
     }
 }
 
+void CMainFrame::OnPlaySecondarySubtitle(UINT nID)
+{
+    int i = (int)nID - ID_SUBTITLES_SECONDARY_SUBITEM_START;
+
+    if (i == 0) {
+        // the "Off" entry
+        SetSecondarySubtitle(SubtitleInput(nullptr));
+    } else if (SubtitleInput* pSubInput = GetSecondarySubtitleInput(i - 1)) {
+        AfxGetAppSettings().fEnableSubtitles = true;
+        SetSecondarySubtitle(*pSubInput);
+    }
+}
+
+void CMainFrame::OnSecondarySubtitleLoad()
+{
+    if (!m_pCAP || GetLoadState() != MLS::LOADED || m_fAudioOnly) {
+        return;
+    }
+
+    DWORD dwFlags = OFN_EXPLORER | OFN_ENABLESIZING | OFN_NOCHANGEDIR;
+    if (!AfxGetAppSettings().fKeepHistory) {
+        dwFlags |= OFN_DONTADDTORECENT;
+    }
+    CString filters;
+    filters.Format(_T("%s|*.srt;*.sub;*.smi;*.psb;*.txt;*.rt;*.webvtt;*.vtt|%s"),
+                   ResStr(IDS_SUBTITLE_FILES_FILTER).GetString(), ResStr(IDS_ALL_FILES_FILTER).GetString());
+
+    CFileDialog fd(TRUE, nullptr, nullptr, dwFlags, filters, GetModalParent());
+
+    OPENFILENAME& ofn = fd.GetOFN();
+    // Set the current file directory as default folder
+    CString curfile = m_wndPlaylistBar.GetCurFileName();
+    CPathW defaultDir; // must outlive DoModal(), ofn.lpstrInitialDir points into it
+    if (!PathUtils::IsURL(curfile)) {
+        ExtendMaxPathLengthIfNeeded(curfile, true);
+        defaultDir = curfile.GetString();
+        defaultDir.RemoveFileSpec();
+        if (!defaultDir.m_strPath.IsEmpty() && defaultDir.IsDirectory()) {
+            ofn.lpstrInitialDir = defaultDir.m_strPath;
+        }
+    }
+
+    if (fd.DoModal() != IDOK) {
+        return;
+    }
+
+    SubtitleInput subInput;
+    if (!LoadSubtitle(fd.GetPathName(), &subInput) || !IsEligibleSecondarySubtitle(subInput)) {
+        AfxMessageBox(IDS_SUBTITLES_SECONDARY_BAD_FORMAT, MB_ICONINFORMATION | MB_OK, 0);
+        return;
+    }
+    AfxGetAppSettings().fEnableSubtitles = true;
+    SetSecondarySubtitle(subInput);
+}
+
 void CMainFrame::OnPlayVideoStreams(UINT nID)
 {
     nID -= ID_VIDEO_STREAMS_SUBITEM_START;
@@ -10408,6 +11217,10 @@ void CMainFrame::OnPlayVideoStreams(UINT nID)
 void CMainFrame::OnPlayFiltersStreams(UINT nID)
 {
     nID -= ID_FILTERSTREAMS_SUBITEM_START;
+    if (nID >= m_ssarray.GetCount()) {
+        // stale or injected command id (web interface, API)
+        return;
+    }
     CComPtr<IAMStreamSelect> pAMSS = m_ssarray[nID];
     UINT i = nID;
 
@@ -10424,21 +11237,39 @@ void CMainFrame::OnPlayFiltersStreams(UINT nID)
 
 void CMainFrame::OnPlayVolume(UINT nID)
 {
+    const int volume = GetVolume();
+    const int mute = IsMuted() ? 1 : 0;
+    const bool changed = volume != m_lastProcessedVolume || mute != m_lastProcessedMute;
+    m_lastProcessedVolume = volume;
+    m_lastProcessedMute = mute;
+
     if (GetLoadState() == MLS::LOADED) {
         CString strVolume;
-        m_pBA->put_Volume(m_wndToolBar.Volume);
+        if (changed) {
+            m_pBA->put_Volume(m_wndToolBar.Volume);
+        }
 
+        // Show the OSD even when the value did not change (e.g. Volume Up pressed
+        // at 100): the user still gets feedback for every press; only the renderer,
+        // LCD and API notifications are deduplicated.
         //strVolume.Format (L"Vol : %d dB", m_wndToolBar.Volume / 100);
-        if (m_wndToolBar.Volume == -10000) {
+        if (mute) {
             strVolume.Format(IDS_VOLUME_OSD, 0);
         } else {
-            strVolume.Format(IDS_VOLUME_OSD, m_wndToolBar.m_volctrl.GetPos());
+            strVolume.Format(IDS_VOLUME_OSD, volume);
         }
         m_OSD.DisplayMessage(OSD_TOPLEFT, strVolume);
         //SendStatusMessage(strVolume, 3000); // Now the volume is displayed in three places at once.
     }
 
-    m_Lcd.SetVolume((m_wndToolBar.Volume > -10000 ? m_wndToolBar.m_volctrl.GetPos() : 1));
+    if (!changed) {
+        return;
+    }
+
+    m_Lcd.SetVolume(mute ? 1 : volume);
+
+    SendCurrentVolumeToApi();
+    SendCurrentMuteToApi();
 }
 
 void CMainFrame::OnPlayVolumeBoost(UINT nID)
@@ -10753,6 +11584,7 @@ void CMainFrame::OnPlayRepeat(UINT nID)
 
     m_nLoops = 0;
     m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(osdMsg));
+    MediaTransportControlUpdateAutoRepeat();
 }
 
 void CMainFrame::OnUpdatePlayRepeat(CCmdUI* pCmdUI)
@@ -10783,6 +11615,7 @@ void CMainFrame::OnPlayRepeatForever()
 
     m_nLoops = 0;
     m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(s.fLoopForever ? IDS_PLAYLOOP_FOREVER_ON : IDS_PLAYLOOP_FOREVER_OFF));
+    MediaTransportControlUpdateAutoRepeat();
 }
 
 void CMainFrame::OnUpdatePlayRepeatForever(CCmdUI* pCmdUI)
@@ -10960,9 +11793,9 @@ void CMainFrame::OnNavigateSkip(UINT nID)
 
         if (!SeekToFileChapter((nID == ID_NAVIGATE_SKIPBACK) ? -1 : 1, true)) {
             if (nID == ID_NAVIGATE_SKIPBACK) {
-                SendMessage(WM_COMMAND, ID_NAVIGATE_SKIPBACKFILE);
+                PostMessage(WM_COMMAND, ID_NAVIGATE_SKIPBACKFILE);
             } else if (nID == ID_NAVIGATE_SKIPFORWARD) {
-                SendMessage(WM_COMMAND, ID_NAVIGATE_SKIPFORWARDFILE);
+                PostMessage(WM_COMMAND, ID_NAVIGATE_SKIPFORWARDFILE);
             }
         }
     } else if (GetPlaybackMode() == PM_DVD) {
@@ -10973,7 +11806,7 @@ void CMainFrame::OnNavigateSkip(UINT nID)
         }
 
         SeekToDVDChapter((nID == ID_NAVIGATE_SKIPBACK) ? -1 : 1, true);
-    } else if (GetPlaybackMode() == PM_DIGITAL_CAPTURE) {
+    } else if (GetPlaybackMode() == PM_DIGITAL_CAPTURE && GetLoadState() == MLS::LOADED) {
         CComQIPtr<IBDATuner> pTun = m_pGB;
         if (pTun) {
             int nCurrentChannel = s.nDVBLastChannel;
@@ -11039,13 +11872,13 @@ void CMainFrame::OnNavigateSkipFile(UINT nID)
 
                 if (nID == ID_NAVIGATE_SKIPBACKFILE) {
                     if (SearchInDir(false, s.bLoopFolderOnPlayNextFile)) {
-                        OpenCurPlaylistItem();
+                        PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
                     } else {
                         m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(IDS_FIRST_IN_FOLDER));
                     }
                 } else if (nID == ID_NAVIGATE_SKIPFORWARDFILE) {
                     if (SearchInDir(true, s.bLoopFolderOnPlayNextFile)) {
-                        OpenCurPlaylistItem();
+                        PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
                     } else {
                         m_OSD.DisplayMessage(OSD_TOPLEFT, ResStr(IDS_LAST_IN_FOLDER));
                     }
@@ -11057,8 +11890,7 @@ void CMainFrame::OnNavigateSkipFile(UINT nID)
             } else if (nID == ID_NAVIGATE_SKIPFORWARDFILE) {
                 m_wndPlaylistBar.SetNext();
             }
-
-            OpenCurPlaylistItem();
+            PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
         }
     }
 }
@@ -11084,7 +11916,7 @@ void CMainFrame::OnNavigateGoto()
 
     REFERENCE_TIME start, dur = -1;
     m_wndSeekBar.GetRange(start, dur);
-    CGoToDlg dlg(m_wndSeekBar.GetPos(), dur, atpf > 0.0 ? (1.0 / atpf) : 0.0);
+    CGoToDlg dlg(m_wndSeekBar.GetPos(), dur, atpf > 0.0 ? (1.0 / atpf) : 0.0, m_fAudioOnly);
     if (IDOK != dlg.DoModal() || dlg.m_time < 0) {
         return;
     }
@@ -11159,7 +11991,7 @@ void CMainFrame::OnNavigateJumpTo(UINT nID)
                     CAtlList<CString> sl;
                     sl.AddTail(CString(Item.m_strFileName));
                     m_wndPlaylistBar.Append(sl, false);
-                    OpenCurPlaylistItem();
+                    PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
                     return;
                 }
                 idx++;
@@ -11180,7 +12012,7 @@ void CMainFrame::OnNavigateJumpTo(UINT nID)
 
         if (id >= 0 && id < m_wndPlaylistBar.GetCount() && m_wndPlaylistBar.GetSelIdx() != id) {
             m_wndPlaylistBar.SetSelIdx(id);
-            OpenCurPlaylistItem();
+            PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
         }
     } else if (GetPlaybackMode() == PM_DVD) {
         SeekToDVDChapter(nID - ID_NAVIGATE_JUMPTO_SUBITEM_START + 1);
@@ -11551,6 +12383,10 @@ void CMainFrame::OnFavoritesFile(UINT nID)
 
 void CMainFrame::PlayFavoriteFile(const CString& fav)
 {
+    if (DeferIfNested(DeferredActionType::Open, [this, fav] { PlayFavoriteFile(fav); })) {
+        return;
+    }
+
     CAtlList<CString> args;
     REFERENCE_TIME rtStart = 0;
     FileFavorite ff = ParseFavoriteFile(fav, args, &rtStart);
@@ -11640,7 +12476,6 @@ void CMainFrame::OnUpdateFavoritesFile(CCmdUI* pCmdUI)
 
 void CMainFrame::OnRecentFile(UINT nID)
 {
-    CAtlList<CString> fns;
     auto& MRU = AfxGetAppSettings().MRU;
     RecentFileEntry r;
 
@@ -11648,17 +12483,27 @@ void CMainFrame::OnRecentFile(UINT nID)
     nID -= ID_RECENT_FILE_START;
     if (nID < (UINT)MRU.GetSize()) {
         r = MRU[nID];
-        fns.AddHeadList(&r.fns);
     } else {
         ASSERT(false);
         return;
     }
 
-    if (!CloseMediaBeforeOpen()) {
+    OpenRecentFileEntry(r);
+}
+
+void CMainFrame::OpenRecentFileEntry(RecentFileEntry& r)
+{
+    if (DeferIfNested(DeferredActionType::Open, [this, r] { RecentFileEntry entry(r); OpenRecentFileEntry(entry); })) {
         return;
     }
 
+    CAtlList<CString> fns;
+    fns.AddHeadList(&r.fns);
+
     if (fns.GetCount() == 1 && CanSendToYoutubeDL(r.fns.GetHead())) {
+        if (!CloseMediaBeforeOpen()) {
+            return;
+        }
         if (ProcessYoutubeDLURL(fns.GetHead(), false)) {
             OpenCurPlaylistItem();
             return;
@@ -11680,12 +12525,25 @@ void CMainFrame::OnRecentFile(UINT nID)
         m_wndPlaylistBar.ReplaceCurrentItem(fns, &subs, r.title, _T(""), r.cue);
     }
 
-    OpenCurPlaylistItem();
+    PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
 }
 
 void CMainFrame::OnUpdateRecentFile(CCmdUI* pCmdUI)
 {
     //UINT nID = pCmdUI->m_nID - ID_RECENT_FILE_START;
+}
+
+void CMainFrame::OnShowHistory()
+{
+    if (!m_pHistoryDlg) {
+        m_pHistoryDlg = std::make_unique<CHistoryDlg>(this);
+        m_pHistoryDlg->Create(IDD_HISTORY, this);
+    }
+    if (m_pHistoryDlg->IsWindowVisible()) {
+        m_pHistoryDlg->SetActiveWindow();
+    } else {
+        m_pHistoryDlg->ShowWindow(SW_SHOW);
+    }
 }
 
 void CMainFrame::OnFavoritesDVD(UINT nID)
@@ -11702,6 +12560,9 @@ void CMainFrame::OnFavoritesDVD(UINT nID)
 
 void CMainFrame::PlayFavoriteDVD(CString fav)
 {
+    if (DeferIfNested(DeferredActionType::Open, [this, fav] { PlayFavoriteDVD(fav); })) {
+        return;
+    }
     if (!CloseMediaBeforeOpen()) {
         return;
     }
@@ -12014,6 +12875,9 @@ OAFilterState CMainFrame::UpdateCachedMediaState()
 
 bool CMainFrame::MediaControlRun(bool waitforcompletion)
 {
+    // quartz.dll can pump messages (PeekMessage) inside IMediaControl calls, so a close or
+    // open dispatched there is deferred like one from OnTimer
+    CDeferredActionScope actionScope(*this);
     m_dwLastPause = 0ULL;
     if (m_pMC) {
         m_CachedFilterState = State_Running;
@@ -12033,6 +12897,7 @@ bool CMainFrame::MediaControlRun(bool waitforcompletion)
 
 bool CMainFrame::MediaControlPause(bool waitforcompletion)
 {
+    CDeferredActionScope actionScope(*this);
     m_dwLastPause = GetTickCount64();
     if (m_pMC) {
         m_CachedFilterState = State_Paused;
@@ -12052,6 +12917,7 @@ bool CMainFrame::MediaControlPause(bool waitforcompletion)
 
 bool CMainFrame::MediaControlStop(bool waitforcompletion)
 {
+    CDeferredActionScope actionScope(*this);
     m_dwLastPause = 0ULL;
     if (m_pMC) {
         m_pMC->GetState(0, &m_CachedFilterState);
@@ -12077,6 +12943,7 @@ bool CMainFrame::MediaControlStop(bool waitforcompletion)
 
 bool CMainFrame::MediaControlStopPreview()
 {
+    CDeferredActionScope actionScope(*this);
     if (m_pMC_preview) {
         OAFilterState fs = -1;
         m_pMC_preview->GetState(0, &fs);
@@ -12399,7 +13266,9 @@ void CMainFrame::ToggleFullscreen(bool fToNearest, bool fSwitchScreenResWhenHasT
             }
 
             if (m_wndPlaylistBar.IsHiddenDueToFullscreen() && !m_controls.ControlChecked(CMainFrameControls::Panel::PLAYLIST)) {
-                if (s.bHideWindowedControls) {
+                // A floating playlist can not be revealed by the autohide logic, which only knows about dock zones,
+                // so it has to be restored right away even when windowed controls are set to autohide.
+                if (s.bHideWindowedControls && !m_wndPlaylistBar.IsFloating()) {
                     m_wndPlaylistBar.SetHiddenDueToFullscreen(false, true);
                 } else {
                     m_wndPlaylistBar.SetHiddenDueToFullscreen(false);
@@ -13548,7 +14417,7 @@ void CMainFrame::SetShaders(bool bSetPreResize/* = true*/, bool bSetPostResize/*
     } else {
         return;
     }
-    SendStatusMessage(errMsg, 3000);
+    SendStatusMessage(errMsg, 3000, true);
 }
 
 void CMainFrame::SetBalance(int balance)
@@ -13891,10 +14760,69 @@ HRESULT CMainFrame::PreviewWindowShow(REFERENCE_TIME rtCur2) {
     if (!m_wndPreView.IsWindowVisible()) {
         m_wndPreView.SetRelativeSize(AfxGetAppSettings().iSeekPreviewSize);
         m_wndPreView.ShowWindow(SW_SHOWNOACTIVATE);
+        if (GetExStyle() & WS_EX_TOPMOST) {
+            // The preview is an owned popup, so it should already follow the main window into the
+            // topmost band. It has been reported behind an always-on-top main window (#3849), so
+            // put it in that band explicitly as a safeguard. Nothing to do when not topmost:
+            // Windows moves owned windows out of the topmost band along with their owner.
+            m_wndPreView.SetWindowPos(&wndTopMost, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
         m_wndPreView.SetWindowSize();
     }
 
     return hr;
+}
+
+void CMainFrame::SyncPreviewEdition()
+{
+    // LAV Splitter exposes Matroska editions through IAMStreamSelect with group 18.
+    // The preview graph is not aware of edition changes made in the main graph,
+    // so select the same edition there to keep the previewed timeline in sync.
+    if (!m_pGB_preview || !m_pSplitterSS) {
+        return;
+    }
+
+    DWORD cStreams;
+    if (FAILED(m_pSplitterSS->Count(&cStreams)) || cStreams < 3) {
+        return;
+    }
+
+    int selectedEdition = -1;
+    int editionCount = 0;
+    for (DWORD i = 0; i < cStreams; i++) {
+        DWORD dwFlags, dwGroup;
+        if (SUCCEEDED(m_pSplitterSS->Info(i, nullptr, &dwFlags, nullptr, &dwGroup, nullptr, nullptr, nullptr)) && dwGroup == 18) {
+            if (dwFlags) {
+                selectedEdition = editionCount;
+            }
+            editionCount++;
+        }
+    }
+    if (editionCount < 2 || selectedEdition < 0) {
+        return;
+    }
+
+    BeginEnumFilters(m_pGB_preview, pEF, pBF) {
+        if (CComQIPtr<IAMStreamSelect> pSS = pBF) {
+            if (FAILED(pSS->Count(&cStreams)) || cStreams < editionCount + 1) {
+                continue;
+            }
+            int edition = 0;
+            for (DWORD i = 0; i < cStreams; i++) {
+                DWORD dwFlags, dwGroup;
+                if (SUCCEEDED(pSS->Info(i, nullptr, &dwFlags, nullptr, &dwGroup, nullptr, nullptr, nullptr)) && dwGroup == 18) {
+                    if (edition == selectedEdition) {
+                        if (!dwFlags) {
+                            pSS->Enable(i, AMSTREAMSELECTENABLE_ENABLE);
+                        }
+                        return;
+                    }
+                    edition++;
+                }
+            }
+        }
+    }
+    EndEnumFilters;
 }
 
 HRESULT CMainFrame::HandleMultipleEntryRar(CStringW fn, int* pEntryIndex) {
@@ -13914,15 +14842,18 @@ HRESULT CMainFrame::HandleMultipleEntryRar(CStringW fn, int* pEntryIndex) {
             if (file) {
                 entryName = file->filename;
             }
-        } else {
+        } else if (!m_fOpeningAborted) {
             // Show dialog to select entry
-            RarEntrySelectorDialog entrySelector(&file_list, GetModalParent());
-            if (IDOK == entrySelector.DoModal()) {
-                entryName = entrySelector.GetCurrentEntry();
+            CAutoLock lck(&lockModalDialog);
+            rarEntrySelectorDlg = DEBUG_NEW RarEntrySelectorDialog(&file_list, GetModalParent());
+            if (IDOK == rarEntrySelectorDlg->DoModal()) {
+                entryName = rarEntrySelectorDlg->GetCurrentEntry();
                 if (pEntryIndex) {
-                    *pEntryIndex = entrySelector.GetCurrentIndex();
+                    *pEntryIndex = rarEntrySelectorDlg->GetCurrentIndex();
                 }
             }
+            delete rarEntrySelectorDlg;
+            rarEntrySelectorDlg = nullptr;
         }
 
         if (entryName.GetLength() > 0) {
@@ -14042,8 +14973,39 @@ void CMainFrame::OpenFile(OpenFileData* pOFD)
                     m_pME->SetNotifyWindow(NULL, 0, 0);
                 }
 
-                if (s.fReportFailedPins) {
-                    ShowMediaTypesDialog();
+                if (hr == VFW_E_CANNOT_RENDER) {
+                    CComPtr<CFGManager> fgm = static_cast<CFGManager*>(m_pGB.p);
+                    if (fgm && fgm->GetInternalFilterLoadingBlocked()) {
+                        DWORD sac;
+                        if (IsWindowsVersionOrGreaterBuild(10,0,22000) && ReadRegistryDWORD(HKEY_LOCAL_MACHINE, L"SYSTEM\\CurrentControlSet\\Control\\CI\\Protected", L"VerifiedAndReputablePolicyStateMinValueSeen", sac) && (sac > 0)) {
+                            throw (UINT)IDS_MAINFRM_RENDERFAIL_DLL_SAC;
+                        } else {
+                            throw (UINT)IDS_MAINFRM_RENDERFAIL_DLL;
+                        }
+                    }
+                }
+
+                if (s.fReportFailedPins && !m_fOpeningAborted) {
+                    CComQIPtr<IGraphBuilderDeadEnd> pGBDE = m_pGB;
+                    if (pGBDE && pGBDE->GetCount()) {
+                        bool showmtdlg = true;
+                        // don't show meaningless dialog when it fails at generic source filter
+                        if (hr == VFW_E_CANNOT_RENDER && pGBDE->GetCount() == 1) {
+                            CAtlList<CStringW> path;
+                            CAtlList<CMediaType> mts;
+                            if (S_OK == pGBDE->GetDeadEnd(0, path, mts) && path.GetCount() == 1) {
+                                if (path.GetHead() == L"File Source (Async.)::Output") {
+                                    showmtdlg = false;
+                                    if (s.SrcFilters[SRC_MP4]) {
+                                        throw (UINT)IDS_MAINFRM_RENDERFAIL_CORRUPT;
+                                    }
+                                }
+                            }
+                        }
+                        if (showmtdlg) {
+                            ShowMediaTypesDialog();
+                        }
+                    }
                 }
 
                 UINT err;
@@ -14200,8 +15162,8 @@ void CMainFrame::OpenFile(OpenFileData* pOFD)
             if (m_bUseSeekPreview) {
                 HRESULT previewHR;
                 if (isRFS) {
-                    CComPtr<CFGManager> fgm = static_cast<CFGManager*>(m_pGB_preview.p);
-                    previewHR = fgm->RenderRFSFileEntry(fn, nullptr, entryRFS);
+                    CComPtr<CFGManager> fgmp = static_cast<CFGManager*>(m_pGB_preview.p);
+                    previewHR = fgmp->RenderRFSFileEntry(fn, nullptr, entryRFS);
                 } else {
                     previewHR = m_pGB_preview->RenderFile(fn, nullptr);
                 }
@@ -14243,7 +15205,9 @@ void CMainFrame::OpenFile(OpenFileData* pOFD)
                             r.fns.RemoveAll();
                             r.fns.AddHeadList(&pli.m_fns);
                         }
-                        SHAddToRecentDocs(SHARD_PATH, fn);
+                        if (!s.IsExcludedFromHistory(fn)) {
+                            SHAddToRecentDocs(SHARD_PATH, fn);
+                        }
                     }
                     if (pli.m_cue) {
                         r.cue = pli.m_cue_filename;
@@ -14753,7 +15717,9 @@ void CMainFrame::OpenDVD(OpenDVDData* pODD)
             auto* pMRU = &s.MRU;
             pMRU->Add(pODD->title, llDVDGuid);
         }
-        SHAddToRecentDocs(SHARD_PATH, pODD->title);
+        if (!s.IsExcludedFromHistory(pODD->title)) {
+            SHAddToRecentDocs(SHARD_PATH, pODD->title);
+        }
     }
 
     // TODO: resetdvd
@@ -15206,10 +16172,10 @@ void CMainFrame::OpenSetupInfoBar(bool bClear /*= true*/)
 void CMainFrame::UpdateChapterInInfoBar()
 {
     CString chapter;
-    if (m_pCB) {
+    if (m_pCB && m_pMS) {
         DWORD dwChapCount = m_pCB->ChapGetCount();
         if (dwChapCount) {
-            REFERENCE_TIME rtNow;
+            REFERENCE_TIME rtNow = 0;
             m_pMS->GetCurrentPosition(&rtNow);
 
             if (m_pCB) {
@@ -15914,8 +16880,21 @@ bool CMainFrame::OpenMediaPrivate(CAutoPtr<OpenMediaData> pOMD)
         FLUSH_LOGGER();
     }
 
+    if (m_pGB || m_ActiveGraphNotifyEvCode == EC_PAUSED || GetLoadState() != MLS::LOADING || m_OnClose_called || m_OnClose_queued) {
+        ASSERT(false);
+        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
+        if (CrashReporter::IsEnabled()) {
+            throw 0xdead;
+        }
+        #endif
+        m_bOpenMediaActive = false;
+        m_closingmsg = L"Aborted due to unexpected state";
+        return false;
+    }
+
     m_fValidDVDOpen = false;
     m_iDefRotation = 0;
+    m_replayGain = ReplayGainInfo();
 
     OpenFileData* pFileData = dynamic_cast<OpenFileData*>(pOMD.m_p);
     OpenDVDData* pDVDData = dynamic_cast<OpenDVDData*>(pOMD.m_p);
@@ -15935,6 +16914,7 @@ bool CMainFrame::OpenMediaPrivate(CAutoPtr<OpenMediaData> pOMD)
     m_pMVRI = nullptr;
     m_pMVRS = nullptr;
     m_pMVRSR = nullptr;
+    m_pMPCVRSR = nullptr;
     m_pMVRFG = nullptr;
     m_pMVTO = nullptr;
     m_pD3DFSC = nullptr;
@@ -16008,6 +16988,7 @@ bool CMainFrame::OpenMediaPrivate(CAutoPtr<OpenMediaData> pOMD)
         m_pMVRI = m_pCAP;
         m_pMVRS = m_pCAP;
         m_pMVRSR = m_pCAP;
+        m_pMPCVRSR = m_pCAP;
         m_pMVRFG = m_pCAP;
         m_pMVTO = m_pCAP;
         m_pD3DFSC = m_pCAP;
@@ -16168,12 +17149,27 @@ bool CMainFrame::OpenMediaPrivate(CAutoPtr<OpenMediaData> pOMD)
                             var.Clear();
                         }
                         if (m_pAudioSwitcherSS) {
-                            if (SUCCEEDED(pPB->Read(_T("replaygain_track_gain"), &var, nullptr)) && var.vt == VT_BSTR) {
-                                // ToDo: parse value, add function to audio switcher filter to set replaygain value, apply it similar to boost and skip normalize (and regular boost?)
+                            // ReplayGain tags, as ffmpeg keeps them in the container-level metadata (FLAC, MP4, ID3v2)
+                            auto readGain = [&](LPCWSTR key, float& value) {
+                                bool ok = false;
+                                if (SUCCEEDED(pPB->Read(key, &var, nullptr)) && var.vt == VT_BSTR) {
+                                    ok = ParseReplayGainValue(var.bstrVal, value);
+                                }
                                 var.Clear();
-                            } else if (SUCCEEDED(pPB->Read(_T("replaygain_album_gain"), &var, nullptr)) && var.vt == VT_BSTR) {
-                                var.Clear();
+                                return ok;
+                            };
+                            m_replayGain.bHasTrackGain = readGain(L"replaygain_track_gain", m_replayGain.fTrackGain);
+                            m_replayGain.bHasAlbumGain = readGain(L"replaygain_album_gain", m_replayGain.fAlbumGain);
+                            if (m_replayGain.bHasTrackGain && !readGain(L"replaygain_track_peak", m_replayGain.fTrackPeak)) {
+                                m_replayGain.fTrackPeak = 0.0f;
                             }
+                            if (m_replayGain.bHasAlbumGain && !readGain(L"replaygain_album_peak", m_replayGain.fAlbumPeak)) {
+                                m_replayGain.fAlbumPeak = 0.0f;
+                            }
+                            TRACE(_T("ReplayGain tags: track %d (%.2f dB, peak %f), album %d (%.2f dB, peak %f)\n"),
+                                  m_replayGain.bHasTrackGain, m_replayGain.fTrackGain, m_replayGain.fTrackPeak,
+                                  m_replayGain.bHasAlbumGain, m_replayGain.fAlbumGain, m_replayGain.fAlbumPeak);
+                            ApplyReplayGain();
                         }
                     }
                 }
@@ -16301,6 +17297,11 @@ void CMainFrame::CloseMediaPrivate()
 
     ULONGLONG tc1 = GetTickCount64();
 
+    // Stop the graph before releasing it.
+    // Stopping can block indefinitely on a stuck source filter (e.g. an unresponsive network stream)
+    // The graph worker thread can be utilized to catch such deadlocks
+    MediaControlStop(true);
+
     m_CachedFilterState = -1;
 
     m_fLiveWM = false;
@@ -16309,6 +17310,7 @@ void CMainFrame::CloseMediaPrivate()
     m_rtDurationOverride = -1;
     m_bUsingDXVA = false;
     m_audioTrackCount = 0;
+    ResetAutoCopySubtitle();
 
     if (m_pDVBState) {
         m_pDVBState->Join();
@@ -16319,6 +17321,7 @@ void CMainFrame::CloseMediaPrivate()
     {
         CAutoLock cAutoLock(&m_csSubLock);
         m_pCurrentSubInput = SubtitleInput(nullptr);
+        m_pSecondarySubInput = SubtitleInput(nullptr);
         m_pSubStreams.RemoveAll();
         m_ExternalSubstreams.clear();
     }
@@ -16342,6 +17345,7 @@ void CMainFrame::CloseMediaPrivate()
     m_pMVRC.Release();
     m_pMVRI.Release();
     m_pMVTO.Release();
+    m_pMPCVRSR.Release();
     m_pD3DFSC.Release();
     m_pCAP3.Release();
     m_pCAP2.Release();
@@ -16425,7 +17429,7 @@ void CMainFrame::CloseMediaPrivate()
     }
 }
 
-bool CMainFrame::WildcardFileSearch(CString searchstr, std::set<CString, CStringUtils::LogicalLess>& results, bool recurse_dirs)
+bool CMainFrame::WildcardFileSearch(CString searchstr, std::set<CString, CStringUtils::LogicalLess>& results, bool recurse_dirs, std::map<CString, ULONGLONG>* creationTimes)
 {
     ExtendMaxPathLengthIfNeeded(searchstr);
 
@@ -16443,12 +17447,22 @@ bool CMainFrame::WildcardFileSearch(CString searchstr, std::set<CString, CString
         bool other_ext = (search_ext != _T(".*"));
         CStringW curExt = CPath(m_wndPlaylistBar.GetCurFileName()).GetExtension().MakeLower();
 
+        auto addFile = [&](const CString& fn) {
+            results.insert(fn);
+            if (creationTimes) {
+                ULARGE_INTEGER ft;
+                ft.LowPart = findData.ftCreationTime.dwLowDateTime;
+                ft.HighPart = findData.ftCreationTime.dwHighDateTime;
+                (*creationTimes)[fn] = ft.QuadPart;
+            }
+        };
+
         do {
             CString filename = findData.cFileName;
 
             if (findData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
                 if (recurse_dirs && search_ext == L".*" && filename != L"." && filename != L"..") {
-                    WildcardFileSearch(path + filename + L"\\*.*", results, true);
+                    WildcardFileSearch(path + filename + L"\\*.*", results, true, creationTimes);
                 }
                 continue;
             }
@@ -16458,10 +17472,10 @@ bool CMainFrame::WildcardFileSearch(CString searchstr, std::set<CString, CString
             if (CanSkipToExt(ext, curExt)) {
                 /* playlist and cue files should be ignored when searching dir for playable files */
                 if (!IsPlaylistFileExt(ext)) {
-                    results.insert(path + filename);
+                    addFile(path + filename);
                 }
             } else if (other_ext && search_ext == ext) {
-                results.insert(path + filename);
+                addFile(path + filename);
                 if (ext == _T(".rar")) {
                     break;
                 }
@@ -16504,9 +17518,12 @@ bool CMainFrame::SearchInDir(bool bDirForward, bool bLoop /*= false*/)
     if (p < 0) {
         return false;
     }
+    const bool bSortByDate = AfxGetAppSettings().bNextFileInFolderSortByDate;
+
     CString filemask = filename.Left(p + 1) + _T("*.*");
     std::set<CString, CStringUtils::LogicalLess> filelist;
-    if (!WildcardFileSearch(filemask, filelist, false)) {
+    std::map<CString, ULONGLONG> creationTimes;
+    if (!WildcardFileSearch(filemask, filelist, false, bSortByDate ? &creationTimes : nullptr)) {
         return false;
     }
 
@@ -16518,31 +17535,131 @@ bool CMainFrame::SearchInDir(bool bDirForward, bool bLoop /*= false*/)
         return false;
     }
 
-    if (bDirForward) {
-        current++;
-        if (current == filelist.end()) {
-            if (bLoop) {
-                current = filelist.begin();
+    CString nextfile;
+
+    if (bSortByDate) {
+        std::vector<std::pair<ULONGLONG, CString>> timelist;
+        timelist.reserve(filelist.size());
+        for (const CString& file : filelist) {
+            ULONGLONG time = 0;
+            auto it = creationTimes.find(file);
+            if (it != creationTimes.end()) {
+                time = it->second;
+            } else { // the currently opened file, when it was not part of the search results
+                WIN32_FILE_ATTRIBUTE_DATA fad;
+                if (GetFileAttributesEx(file, GetFileExInfoStandard, &fad)) {
+                    ULARGE_INTEGER ft;
+                    ft.LowPart = fad.ftCreationTime.dwLowDateTime;
+                    ft.HighPart = fad.ftCreationTime.dwHighDateTime;
+                    time = ft.QuadPart;
+                }
+            }
+            timelist.emplace_back(time, file);
+        }
+        // stable sort keeps path order for identical times
+        std::stable_sort(timelist.begin(), timelist.end(), [](const auto& lhs, const auto& rhs) {
+            return lhs.first < rhs.first;
+        });
+
+        size_t idx = 0;
+        for (size_t i = 0; i < timelist.size(); i++) {
+            if (timelist[i].second == filename) {
+                idx = i;
+                break;
+            }
+        }
+
+        if (bDirForward) {
+            if (idx + 1 < timelist.size()) {
+                idx++;
+            } else if (bLoop) {
+                idx = 0;
+            } else {
+                return false;
+            }
+        } else {
+            if (idx > 0) {
+                idx--;
+            } else if (bLoop) {
+                idx = timelist.size() - 1;
             } else {
                 return false;
             }
         }
+        nextfile = timelist[idx].second;
     } else {
-        if (current == filelist.begin()) {
-            if (bLoop) {
-                current = filelist.end();
-            } else {
-                return false;
+        if (bDirForward) {
+            current++;
+            if (current == filelist.end()) {
+                if (bLoop) {
+                    current = filelist.begin();
+                } else {
+                    return false;
+                }
             }
+        } else {
+            if (current == filelist.begin()) {
+                if (bLoop) {
+                    current = filelist.end();
+                } else {
+                    return false;
+                }
+            }
+            current--;
         }
-        current--;
+        nextfile = *current;
     }
 
     CAtlList<CString> sl;
-    sl.AddHead(*current);
+    sl.AddHead(nextfile);
     m_wndPlaylistBar.Open(sl, false);
 
     return true;
+}
+
+static const int ATSC_FIRST_CHANNEL            = 2;
+static const int ATSC_FIRST_UHF_CHANNEL        = 14;
+static const int ATSC_LAST_UHF_CHANNEL         = 51;
+static const int ATSC_RADIO_ASTRONOMY_CHANNEL  = 37;
+
+// Centre frequency in kHz of a US ATSC terrestrial RF channel, or false if the
+// channel number is not one that carries a broadcast.
+//
+// The plan is deliberately a lookup rather than arithmetic, because it is not a
+// uniform raster. Stepping by bandwidth - which is what a DVB scan does, and
+// what this scan used to do for every standard - is correct only within a band:
+// there is a 10 MHz step between channels 4 and 5, the FM broadcast band sits
+// between 6 and 7, and 260 MHz separate 13 from 14. A 6 MHz sweep therefore
+// lands off-channel from channel 5 onwards and wastes some forty tuning
+// attempts crossing the gap below UHF.
+static bool GetATSCChannelFrequency(int nChannel, ULONG& ulFrequency)
+{
+    // VHF low (2-6) and VHF high (7-13) are irregular and are listed out.
+    static const struct { int nChannel; ULONG ulFrequency; } VHFChannels[] = {
+        {  2,  57000 }, {  3,  63000 }, {  4,  69000 },
+        {  5,  79000 }, {  6,  85000 },
+        {  7, 177000 }, {  8, 183000 }, {  9, 189000 }, { 10, 195000 },
+        { 11, 201000 }, { 12, 207000 }, { 13, 213000 },
+    };
+
+    for (const auto& channel : VHFChannels) {
+        if (channel.nChannel == nChannel) {
+            ulFrequency = channel.ulFrequency;
+            return true;
+        }
+    }
+
+    // UHF is a regular 6 MHz raster starting at channel 14 on 473 MHz.
+    // Channel 37 is reserved worldwide for radio astronomy and never carries a
+    // broadcast, so receivers skip it. Above channel 36 the band was reassigned
+    // to mobile use by the 2017 repack, but older recordings may still sit
+    // there, so the plan runs to channel 51.
+    if (nChannel >= ATSC_FIRST_UHF_CHANNEL && nChannel <= ATSC_LAST_UHF_CHANNEL && nChannel != ATSC_RADIO_ASTRONOMY_CHANNEL) {
+        ulFrequency = 473000 + (nChannel - ATSC_FIRST_UHF_CHANNEL) * 6000;
+        return true;
+    }
+
+    return false;
 }
 
 void CMainFrame::DoTunerScan(TunerScanData* pTSD)
@@ -16566,7 +17683,32 @@ void CMainFrame::DoTunerScan(TunerScanData* pTSD)
             m_bStopTunerScan = false;
             pTun->Scan(0, 0, 0, NULL);  // Clear maps
 
-            for (ULONG ulFrequency = pTSD->FrequencyStart; ulFrequency <= pTSD->FrequencyStop; ulFrequency += pTSD->Bandwidth) {
+            // Work out which frequencies to visit before tuning any of them.
+            // For ATSC these come from the RF channel plan, because its
+            // channels are not evenly spaced; for DVB the historical fixed step
+            // by bandwidth is correct. The start and stop frequencies bound the
+            // scan either way, so the dialog keeps working unchanged.
+            bool bIsATSC = false;
+            pTun->IsATSC(bIsATSC);
+
+            std::vector<ULONG> frequencies;
+            if (bIsATSC) {
+                for (int nChannel = ATSC_FIRST_CHANNEL; nChannel <= ATSC_LAST_UHF_CHANNEL; nChannel++) {
+                    ULONG ulChannelFrequency;
+                    if (GetATSCChannelFrequency(nChannel, ulChannelFrequency)
+                            && ulChannelFrequency >= pTSD->FrequencyStart
+                            && ulChannelFrequency <= pTSD->FrequencyStop) {
+                        frequencies.push_back(ulChannelFrequency);
+                    }
+                }
+            } else {
+                for (ULONG ulFrequency = pTSD->FrequencyStart; ulFrequency <= pTSD->FrequencyStop; ulFrequency += pTSD->Bandwidth) {
+                    frequencies.push_back(ulFrequency);
+                }
+            }
+
+            for (size_t nIndex = 0; nIndex < frequencies.size(); nIndex++) {
+                const ULONG ulFrequency = frequencies[nIndex];
                 bool bSucceeded = false;
                 for (int nOffsetPos = 0; nOffsetPos < nOffset && !bSucceeded; nOffsetPos++) {
                     if (SUCCEEDED(pTun->SetFrequency(ulFrequency + lOffsets[nOffsetPos], pTSD->Bandwidth, pTSD->SymbolRate))) {
@@ -16579,7 +17721,9 @@ void CMainFrame::DoTunerScan(TunerScanData* pTSD)
                     }
                 }
 
-                int nProgress = MulDiv(ulFrequency - pTSD->FrequencyStart, 100, pTSD->FrequencyStop - pTSD->FrequencyStart);
+                // Steps are uneven under a channel plan, so progress counts
+                // frequencies visited rather than distance travelled up the band.
+                int nProgress = MulDiv((int)nIndex + 1, 100, (int)frequencies.size());
                 ::SendMessage(pTSD->Hwnd, WM_TUNER_SCAN_PROGRESS, nProgress, 0);
                 ::SendMessage(pTSD->Hwnd, WM_TUNER_STATS, lDbStrength, lPercentQuality);
 
@@ -16604,6 +17748,7 @@ void CMainFrame::CreateDynamicMenus()
     VERIFY(m_openCDsMenu.CreatePopupMenu());
     VERIFY(m_filtersMenu.CreatePopupMenu());
     VERIFY(m_subtitlesMenu.CreatePopupMenu());
+    VERIFY(m_subtitlesSecondaryMenu.CreatePopupMenu());
     VERIFY(m_audiosMenu.CreatePopupMenu());
     VERIFY(m_videoStreamsMenu.CreatePopupMenu());
     VERIFY(m_chaptersMenu.CreatePopupMenu());
@@ -16621,6 +17766,7 @@ void CMainFrame::DestroyDynamicMenus()
     VERIFY(m_openCDsMenu.DestroyMenu());
     VERIFY(m_filtersMenu.DestroyMenu());
     VERIFY(m_subtitlesMenu.DestroyMenu());
+    VERIFY(m_subtitlesSecondaryMenu.DestroyMenu());
     VERIFY(m_audiosMenu.DestroyMenu());
     VERIFY(m_videoStreamsMenu.DestroyMenu());
     VERIFY(m_chaptersMenu.DestroyMenu());
@@ -16683,7 +17829,7 @@ void CMainFrame::SetupOpenCDSubMenu()
             }
 
             CString str;
-            str.Format(_T("%s (%c:)"), label.GetString(), drive);
+            str.Format(_T("%s (%c:)"), SanitizeMenuLabel(label).GetString(), drive);
 
             VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, str));
         }
@@ -16705,10 +17851,7 @@ void CMainFrame::SetupFiltersSubMenu()
         UINT idl = ID_FILTERSTREAMS_SUBITEM_START;
 
         BeginEnumFilters(m_pGB, pEF, pBF) {
-            CString filterName(GetFilterName(pBF));
-            if (filterName.GetLength() >= 43) {
-                filterName = filterName.Left(40) + _T("...");
-            }
+            CString filterName(SanitizeMenuLabel(GetFilterName(pBF), 43));
 
             CLSID clsid = GetCLSID(pBF);
             if (clsid == CLSID_AVIDec) {
@@ -16765,8 +17908,7 @@ void CMainFrame::SetupFiltersSubMenu()
             nPPages++;
 
             BeginEnumPins(pBF, pEP, pPin) {
-                CString pinName = GetPinName(pPin);
-                pinName.Replace(_T("&"), _T("&&"));
+                CString pinName = SanitizeMenuLabel(GetPinName(pPin));
 
                 if (pSPP = pPin) {
                     CAUUID caGUID;
@@ -16833,8 +17975,7 @@ void CMainFrame::SetupFiltersSubMenu()
                         streamName.LoadString(IDS_AG_UNKNOWN_STREAM);
                         streamName.AppendFormat(_T(" %lu"), i + 1);
                     } else {
-                        streamName = wname;
-                        streamName.Replace(_T("&"), _T("&&"));
+                        streamName = SanitizeMenuLabel(wname);
                         CoTaskMemFree(wname);
                     }
 
@@ -16978,8 +18119,7 @@ void CMainFrame::SetupAudioSubMenu()
                 iSel = i;
             }
 
-            CString name(pName);
-            name.Replace(_T("&"), _T("&&"));
+            CString name(SanitizeMenuLabel(pName));
 
             VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, name));
 
@@ -17140,20 +18280,20 @@ void CMainFrame::SetupSubtitlesSubMenu()
                         iSelected = i;
                     }
 
-                    CString name(pszName);
+                    //a tab in a name coming from the splitter is part of the name, not a column
+                    CString name = SanitizeMenuLabel(CString(pszName));
                     /*
                     CString lcname = CString(name).MakeLower();
                     if (lcname.Find(_T(" off")) >= 0) {
                         name.LoadString(IDS_AG_DISABLED);
                     }
                     */
-                    if (lcid != 0 && name.Find(L'\t') < 0) {
+                    if (lcid != 0) {
                         CString lcidstr;
                         GetLocaleString(lcid, LOCALE_SENGLANGUAGE, lcidstr);
                         name.Append(_T("\t") + lcidstr);
                     }
 
-                    name.Replace(_T("&"), _T("&&"));
                     VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, name));
                     i++;
                 }
@@ -17178,7 +18318,7 @@ void CMainFrame::SetupSubtitlesSubMenu()
                             name.Append(_T("\t") + lcidstr);
                         }
 
-                        name.Replace(_T("&"), _T("&&"));
+                        name = SanitizeMenuLabel(name, MENU_NAME_MAX, true);
                         VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, name));
                     } else {
                         VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, ResStr(IDS_AG_UNKNOWN_STREAM)));
@@ -17234,6 +18374,107 @@ void CMainFrame::SetupSubtitlesSubMenu()
     } else if (GetPlaybackMode() == PM_FILE) {
         SetupNavStreamSelectSubMenu(subMenu, id, 2);
     }
+}
+
+bool CMainFrame::IsEligibleSecondarySubtitle(const SubtitleInput& subInput) const
+{
+    // Only externally loaded text subtitles can be used as the secondary track,
+    // and never the stream that is currently selected as the primary one.
+    // Embedded/IAMStreamSelect tracks are excluded because selecting one calls
+    // IAMStreamSelect::Enable, which would disturb the primary selection.
+    if (!subInput.pSubStream || subInput.pSourceFilter
+            || subInput.pSubStream == m_pCurrentSubInput.pSubStream
+            || std::find(m_ExternalSubstreams.cbegin(), m_ExternalSubstreams.cend(),
+                         (ISubStream*)subInput.pSubStream) == m_ExternalSubstreams.cend()) {
+        return false;
+    }
+    auto pRTS = dynamic_cast<CRenderedTextSubtitle*>((ISubStream*)subInput.pSubStream);
+    if (!pRTS) {
+        return false;
+    }
+    // Restrict to simple text formats: SSA/ASS and the XML-based formats can
+    // carry their own positioning, which would collide with the primary track.
+    switch (pRTS->m_subtitleType) {
+        case Subtitle::SRT:
+        case Subtitle::SUB:
+        case Subtitle::SMI:
+        case Subtitle::PSB:
+        case Subtitle::TXT:
+        case Subtitle::RT:
+        case Subtitle::VTT:
+            return true;
+        default:
+            return false;
+    }
+}
+
+SubtitleInput* CMainFrame::GetSecondarySubtitleInput(int idx)
+{
+    // Returns the idx-th (0-based) eligible secondary subtitle stream, or nullptr.
+    if (idx >= 0) {
+        POSITION pos = m_pSubStreams.GetHeadPosition();
+        while (pos) {
+            SubtitleInput& subInput = m_pSubStreams.GetNext(pos);
+            if (IsEligibleSecondarySubtitle(subInput) && idx-- == 0) {
+                return &subInput;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void CMainFrame::SetupSecondarySubtitleSubMenu()
+{
+    CMenu& subMenu = m_subtitlesSecondaryMenu;
+    // Empty the menu
+    while (subMenu.RemoveMenu(0, MF_BYPOSITION));
+
+    if (GetLoadState() != MLS::LOADED || m_fAudioOnly || !m_pCAP) {
+        return;
+    }
+
+    UINT id = ID_SUBTITLES_SECONDARY_SUBITEM_START;
+    int i = 0, iSelected = -1;
+
+    POSITION pos = m_pSubStreams.GetHeadPosition();
+    while (pos) {
+        SubtitleInput& subInput = m_pSubStreams.GetNext(pos);
+        if (!IsEligibleSecondarySubtitle(subInput)) {
+            continue;
+        }
+        if (i == 0) {
+            VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, ResStr(IDS_AG_DISABLED)));
+            VERIFY(subMenu.AppendMenu(MF_SEPARATOR));
+        }
+        // Never hand out a command id beyond the dispatched range
+        if (id > ID_SUBTITLES_SECONDARY_SUBITEM_END) {
+            break;
+        }
+        if (subInput.pSubStream == m_pSecondarySubInput.pSubStream) {
+            iSelected = i;
+        }
+
+        CComHeapPtr<WCHAR> pName;
+        CString name;
+        if (SUCCEEDED(subInput.pSubStream->GetStreamInfo(0, &pName, nullptr)) && pName) {
+            name = SanitizeMenuLabel(CString(pName), MENU_NAME_MAX, true);
+        } else {
+            name.LoadString(IDS_AG_UNKNOWN_STREAM);
+        }
+        VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, id++, name)); // entry i is at menu position i + 2
+        i++;
+    }
+
+    if (i > 0) {
+        // Check the active entry, or "Disabled" (position 0) when no secondary is selected
+        int checkPos = (iSelected >= 0) ? (iSelected + 2) : 0;
+        VERIFY(subMenu.CheckMenuRadioItem(0, subMenu.GetMenuItemCount() - 1, checkPos, MF_BYPOSITION));
+        VERIFY(subMenu.AppendMenu(MF_SEPARATOR));
+    }
+
+    // Load a subtitle file directly as the secondary track, without going
+    // through the regular load path which changes the primary selection.
+    VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, ID_SUBTITLES_SECONDARY_LOAD, ResStr(IDS_AG_LOAD_SUBTITLES)));
 }
 
 void CMainFrame::SetupVideoStreamsSubMenu()
@@ -17335,7 +18576,7 @@ void CMainFrame::SetupJumpToSubMenus(CMenu* parentMenu /*= nullptr*/, int iInser
                     idSelected = id;
                 }
 
-                name.Replace(_T("&"), _T("&&"));
+                name = SanitizeMenuLabel(name);
                 VERIFY(m_BDPlaylistMenu.AppendMenu(flags, id++, name + '\t' + time));
             }
             menuEndRadioSection(m_BDPlaylistMenu);
@@ -17356,9 +18597,7 @@ void CMainFrame::SetupJumpToSubMenus(CMenu* parentMenu /*= nullptr*/, int iInser
 
                 CString time = _T("[") + ReftimeToString2(rt) + _T("]");
 
-                CString name = CString(bstr);
-                name.Replace(_T("&"), _T("&&"));
-                name.Replace(_T("\t"), _T(" "));
+                CString name = SanitizeMenuLabel(CString(bstr));
 
                 UINT flags = MF_BYCOMMAND | MF_STRING | MF_ENABLED;
                 if (i == j) {
@@ -17380,8 +18619,7 @@ void CMainFrame::SetupJumpToSubMenus(CMenu* parentMenu /*= nullptr*/, int iInser
                     idSelected = id;
                 }
                 CPlaylistItem& pli = m_wndPlaylistBar.m_pl.GetNext(pos);
-                CString name = pli.GetLabel();
-                name.Replace(_T("&"), _T("&&"));
+                CString name = SanitizeMenuLabel(pli.GetLabel());
                 VERIFY(m_playlistMenu.AppendMenu(flags, id++, name));
             }
             menuEndRadioSection(m_playlistMenu);
@@ -17440,7 +18678,7 @@ void CMainFrame::SetupJumpToSubMenus(CMenu* parentMenu /*= nullptr*/, int iInser
             if (channel.GetPrefNumber() == s.nDVBLastChannel) {
                 idSelected = id;
             }
-            VERIFY(m_channelsMenu.AppendMenu(flags, ID_NAVIGATE_JUMPTO_SUBITEM_START + channel.GetPrefNumber(), channel.GetName()));
+            VERIFY(m_channelsMenu.AppendMenu(flags, ID_NAVIGATE_JUMPTO_SUBITEM_START + channel.GetPrefNumber(), SanitizeMenuLabel(channel.GetName())));
             id++;
         }
         menuEndRadioSection(m_channelsMenu);
@@ -17474,14 +18712,15 @@ DWORD CMainFrame::SetupNavStreamSelectSubMenu(CMenu& subMenu, UINT id, DWORD dwS
                 continue;
             }
 
-            CString name(pszName);
+            //a tab in a name coming from the splitter is part of the name, not a column
+            CString name = SanitizeMenuLabel(CString(pszName));
             /*
             CString lcname = CString(name).MakeLower();
             if (dwGroup == 2 && lcname.Find(_T(" off")) >= 0) {
                 name.LoadString(IDS_AG_DISABLED);
             }
             */
-            if (dwGroup == 2 && lcid != 0 && name.Find(L'\t') < 0) {
+            if (dwGroup == 2 && lcid != 0) {
                 CString lcidstr;
                 GetLocaleString(lcid, LOCALE_SENGLANGUAGE, lcidstr);
                 name.Append(_T("\t") + lcidstr);
@@ -17501,7 +18740,6 @@ DWORD CMainFrame::SetupNavStreamSelectSubMenu(CMenu& subMenu, UINT id, DWORD dwS
             }
             bAdded = true;
 
-            name.Replace(_T("&"), _T("&&"));
             VERIFY(subMenu.AppendMenu(flags, id++, name));
         }
 
@@ -17703,6 +18941,8 @@ void CMainFrame::SetupRecentFilesSubMenu()
         return;
     }
 
+    VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, ID_RECENT_FILES_SHOW_HISTORY, ResStr(IDS_HISTORY_SHOW)));
+
     if (MRU.GetSize() > 0) {
         VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, ID_RECENT_FILES_CLEAR, ResStr(IDS_RECENT_FILES_CLEAR)));
         VERIFY(subMenu.AppendMenu(MF_SEPARATOR | MF_ENABLED));
@@ -17742,7 +18982,7 @@ void CMainFrame::SetupRecentFilesSubMenu()
                         p.Format(_T("%s~~~%s"), static_cast<LPCWSTR>(p.Left(60)), static_cast<LPCWSTR>(p.Right(87)));
                     }
                 }
-                p.Replace(_T("&"), _T("&&"));
+                p = SanitizeMenuLabel(p, 0); //already shortened above, in a way that keeps the extension visible
                 VERIFY(subMenu.AppendMenu(flags, id, p));
             } else {
                 ASSERT(false);
@@ -17773,13 +19013,14 @@ void CMainFrame::SetupFavoritesSubMenu()
         UINT flags = MF_BYCOMMAND | MF_STRING | MF_ENABLED;
 
         CString f_str = favs.GetNext(pos);
-        f_str.Replace(_T("&"), _T("&&"));
-        f_str.Replace(_T("\t"), _T(" "));
 
         FileFavorite ff;
-        VERIFY(FileFavorite::TryParse(f_str, ff));
+        VERIFY(FileFavorite::TryParse(f_str, ff)); //parse before sanitizing, the escaping is not part of the format
 
         f_str = ff.Name;
+        if (!f_str.IsEmpty()) {
+            f_str = SanitizeMenuLabel(f_str);
+        }
 
         CString str = ff.ToString();
         if (!str.IsEmpty()) {
@@ -17810,7 +19051,6 @@ void CMainFrame::SetupFavoritesSubMenu()
         UINT flags = MF_BYCOMMAND | MF_STRING | MF_ENABLED;
 
         CString str = favs.GetNext(pos);
-        str.Replace(_T("&"), _T("&&"));
 
         CAtlList<CString> sl;
         ExplodeEsc(str, sl, _T(';'), 2);
@@ -17822,7 +19062,7 @@ void CMainFrame::SetupFavoritesSubMenu()
         }
 
         if (!str.IsEmpty()) {
-            VERIFY(subMenu.AppendMenu(flags, id, str));
+            VERIFY(subMenu.AppendMenu(flags, id, SanitizeMenuLabel(str)));
         }
 
         id++;
@@ -17846,7 +19086,6 @@ void CMainFrame::SetupFavoritesSubMenu()
         UINT flags = MF_BYCOMMAND | MF_STRING | MF_ENABLED;
 
         CString str = favs.GetNext(pos);
-        str.Replace(_T("&"), _T("&&"));
 
         CAtlList<CString> sl;
         ExplodeEsc(str, sl, _T(';'), 2);
@@ -17854,7 +19093,7 @@ void CMainFrame::SetupFavoritesSubMenu()
         str = sl.RemoveHead();
 
         if (!str.IsEmpty()) {
-            VERIFY(subMenu.AppendMenu(flags, id, str));
+            VERIFY(subMenu.AppendMenu(flags, id, SanitizeMenuLabel(str)));
         }
 
         id++;
@@ -17894,7 +19133,7 @@ bool CMainFrame::SetupShadersSubMenu()
                 ASSERT(FALSE);
                 break;
             }
-            VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, nID, pair.first));
+            VERIFY(subMenu.AppendMenu(MF_STRING | MF_ENABLED, nID, SanitizeMenuLabel(pair.first)));
             if (selected && pair.first == current) {
                 VERIFY(subMenu.CheckMenuRadioItem(nID, nID, nID, MF_BYCOMMAND));
                 selected = false;
@@ -18262,7 +19501,8 @@ bool CMainFrame::SetSubtitle(int i, bool bIsOffset /*= false*/, bool bDisplayMes
 
 void CMainFrame::UpdateSubtitleColorInfo()
 {
-    if (!IsStateLoaded() || !m_pCAP || !m_pCurrentSubInput.pSubStream) {
+    if (!IsStateLoaded() || !m_pCAP
+            || (!m_pCurrentSubInput.pSubStream && !m_pSecondarySubInput.pSubStream)) {
         return;
     }
 
@@ -18301,7 +19541,12 @@ void CMainFrame::UpdateSubtitleColorInfo()
         }
     }
 
-    m_pCurrentSubInput.pSubStream->SetSourceTargetInfo(yuvMatrix, targetBlackLevel, targetWhiteLevel);
+    if (m_pCurrentSubInput.pSubStream) {
+        m_pCurrentSubInput.pSubStream->SetSourceTargetInfo(yuvMatrix, targetBlackLevel, targetWhiteLevel);
+    }
+    if (m_pSecondarySubInput.pSubStream) {
+        m_pSecondarySubInput.pSubStream->SetSourceTargetInfo(yuvMatrix, targetBlackLevel, targetWhiteLevel);
+    }
     LocalFree(yuvMatrix);
 }
 
@@ -18311,6 +19556,8 @@ void CMainFrame::SetSubtitle(const SubtitleInput& subInput, bool skip_lcid /* = 
 
     CAppSettings& s = AfxGetAppSettings();
     ResetSubtitlePosAndSize(false);
+
+    ResetAutoCopySubtitle();
 
     {
         CAutoLock cAutoLock(&m_csSubLock);
@@ -18337,6 +19584,11 @@ void CMainFrame::SetSubtitle(const SubtitleInput& subInput, bool skip_lcid /* = 
         }
 
         m_pCurrentSubInput = subInput;
+
+        if (m_pSecondarySubInput.pSubStream && m_pSecondarySubInput.pSubStream == subInput.pSubStream) {
+            // the new primary is the current secondary; drop the secondary to avoid rendering the same track twice
+            m_pSecondarySubInput = SubtitleInput(nullptr);
+        }
 
         UpdateSubtitleColorInfo();
         UpdateSubtitleRenderingParameters();
@@ -18372,12 +19624,49 @@ void CMainFrame::SetSubtitle(const SubtitleInput& subInput, bool skip_lcid /* = 
     }
 
     if (m_pCAP && s.fEnableSubtitles) {
-        m_pCAP->SetSubPicProvider(CComQIPtr<ISubPicProvider>(subInput.pSubStream));
+        m_pCAP->SetSubPicProvider(GetSubtitleSubPicProvider());
     }
 
     if (s.fKeepHistory && s.bRememberTrackSelection) {
         s.MRU.UpdateCurrentSubtitleTrack(GetSelectedSubtitleTrackIndex());
     }
+}
+
+void CMainFrame::SetSecondarySubtitle(const SubtitleInput& subInput)
+{
+    {
+        CAutoLock cAutoLock(&m_csSubLock);
+
+        // The menu already filters, but guard the sink as well.
+        if (subInput.pSubStream && !IsEligibleSecondarySubtitle(subInput)) {
+            return;
+        }
+
+        m_pSecondarySubInput = subInput;
+
+        UpdateSubtitleColorInfo();
+        UpdateSubtitleRenderingParameters();
+    }
+
+    if (m_pCAP && AfxGetAppSettings().fEnableSubtitles) {
+        m_pCAP->SetSubPicProvider(GetSubtitleSubPicProvider());
+    }
+}
+
+CComPtr<ISubPicProvider> CMainFrame::GetSubtitleSubPicProvider()
+{
+    // The provider for the current subtitle selection: normally the primary
+    // subtitle stream itself, but when a secondary subtitle track is active both
+    // streams are wrapped in a merging provider that composites them into the
+    // same subpics, so every renderer works unchanged.
+    CComPtr<ISubPicProvider> pSubPicProvider(CComQIPtr<ISubPicProvider>(m_pCurrentSubInput.pSubStream));
+    CComQIPtr<ISubPicProvider> pSecondarySubPicProvider(m_pSecondarySubInput.pSubStream);
+    if (pSubPicProvider && pSecondarySubPicProvider) {
+        pSubPicProvider = DEBUG_NEW CDualSubPicProvider(pSubPicProvider, pSecondarySubPicProvider);
+    } else if (pSecondarySubPicProvider) {
+        pSubPicProvider = pSecondarySubPicProvider;
+    }
+    return pSubPicProvider;
 }
 
 void CMainFrame::OnAudioShiftOnOff()
@@ -18421,6 +19710,8 @@ void CMainFrame::ReplaceSubtitle(const ISubStream* pSubStreamOld, ISubStream* pS
             m_pSubStreams.GetAt(cur).pSubStream = pSubStreamNew;
             if (m_pCurrentSubInput.pSubStream == pSubStreamOld) {
                 SetSubtitle(m_pSubStreams.GetAt(cur), true);
+            } else if (m_pSecondarySubInput.pSubStream == pSubStreamOld) {
+                SetSecondarySubtitle(m_pSubStreams.GetAt(cur));
             }
             break;
         }
@@ -18430,7 +19721,9 @@ void CMainFrame::ReplaceSubtitle(const ISubStream* pSubStreamOld, ISubStream* pS
 void CMainFrame::InvalidateSubtitle(DWORD_PTR nSubtitleId /*= DWORD_PTR_MAX*/, REFERENCE_TIME rtInvalidate /*= -1*/)
 {
     if (m_pCAP) {
-        if (nSubtitleId == DWORD_PTR_MAX || nSubtitleId == (DWORD_PTR)(ISubStream*)m_pCurrentSubInput.pSubStream) {
+        if (nSubtitleId == DWORD_PTR_MAX
+                || nSubtitleId == (DWORD_PTR)(ISubStream*)m_pCurrentSubInput.pSubStream
+                || (m_pSecondarySubInput.pSubStream && nSubtitleId == (DWORD_PTR)(ISubStream*)m_pSecondarySubInput.pSubStream)) {
             m_pCAP->Invalidate(rtInvalidate);
         }
     }
@@ -18504,7 +19797,7 @@ int CMainFrame::GetCurrentAudioTrackIdx(CString *pstrName)
                 DWORD dwFlags = 0;
                 CComHeapPtr<WCHAR> pName;
                 if (SUCCEEDED(m_pAudioSwitcherSS->Info(i, nullptr, &dwFlags, nullptr, nullptr, &pName, nullptr, nullptr))) {
-                    if (dwFlags & AMSTREAMSELECTINFO_ENABLED) {
+                    if (dwFlags & (AMSTREAMSELECTINFO_ENABLED | AMSTREAMSELECTINFO_EXCLUSIVE)) {
                         if(pstrName)
                             *pstrName = pName;
                         ASSERT(m_loadedAudioTrackIndex == i);
@@ -18757,6 +20050,7 @@ void CMainFrame::DoSeekTo(REFERENCE_TIME rtPos, bool bShowOSD /*= true*/)
         }
     }
     m_nStepForwardCount = 0;
+    ResetAutoCopySubtitle();
 
     // skip seeks when duration is unknown
     if (!m_wndSeekBar.HasDuration() && (rtPos > 0LL || m_wndStatusBar.GetTimerCurPos() == 0LL)) {
@@ -18764,15 +20058,28 @@ void CMainFrame::DoSeekTo(REFERENCE_TIME rtPos, bool bShowOSD /*= true*/)
     }
 
     if (!IsPlaybackCaptureMode()) {
+        bool force_complete = false;
         __int64 start, stop;
         m_wndSeekBar.GetRange(start, stop);
         if (rtPos > stop) {
-            rtPos = stop;
+            REFERENCE_TIME rtCur = m_wndSeekBar.GetPos();
+            if (rtCur + 50000000LL < stop) {
+                // skip to position 1 sec before the end
+                rtPos = stop - 10000000LL;
+            } else {
+                rtPos = stop;
+                // seeking beyond end does not always trigger EC_COMPLETE
+                force_complete = (rtCur == stop);
+            }
         }
         m_wndStatusBar.SetStatusTimer(rtPos, stop, IsSubresyncBarVisible(), GetTimeFormat());
 
         if (bShowOSD) {
             m_OSD.DisplayMessage(OSD_TOPLEFT, m_wndStatusBar.GetStatusTimer(), 1500);
+        }
+        if (force_complete) {
+            GraphEventComplete();
+            return;
         }
     }
 
@@ -18816,6 +20123,14 @@ void CMainFrame::DoSeekTo(REFERENCE_TIME rtPos, bool bShowOSD /*= true*/)
 
     OnTimer(TIMER_STREAMPOSPOLLER);
     OnTimer(TIMER_STREAMPOSPOLLER2);
+
+    if (fs == State_Running || fs == State_Paused) {
+        // Update media transport controls timeline after seek
+        MediaTransportControlUpdateTimeline(true);
+#if MPC_SMTC_VIDEO_THUMBNAIL
+        MediaTransportControlUpdateThumbnail();
+#endif
+    }
 
     SendCurrentPositionToApi(true);
 }
@@ -19052,7 +20367,7 @@ bool CMainFrame::BuildGraphVideoAudio(int fVPreview, bool fVCapture, int fAPrevi
         m_pMVRFG.Release();
         m_pMVRSR.Release();
         m_pMVTO.Release();
-
+        m_pMPCVRSR.Release();
         m_pCAP3.Release();
         m_pCAP2.Release();
         m_pCAP.Release();
@@ -19131,6 +20446,7 @@ bool CMainFrame::BuildGraphVideoAudio(int fVPreview, bool fVCapture, int fAPrevi
             m_pMVRSR = m_pCAP;
             m_pMVRS = m_pCAP;
             m_pMVRFG = m_pCAP;
+            m_pMPCVRSR = m_pCAP;
 
             const CAppSettings& s = AfxGetAppSettings();
             m_pVideoWnd = &m_wndView;
@@ -19331,7 +20647,7 @@ void CMainFrame::ShowOptions(int idPage/* = 0*/)
             ShellExecute(nullptr, _T("open"), PathUtils::GetProgramPath(true), _T("/reset"), nullptr, SW_SHOWNORMAL);
             break;
         default:
-            ASSERT(iRes > 0 && iRes != CPPageSheet::APPLY_LANGUAGE_CHANGE);
+            ASSERT(iRes != CPPageSheet::APPLY_LANGUAGE_CHANGE);
             break;
     }
 }
@@ -19350,11 +20666,19 @@ void CMainFrame::StopWebServer()
     }
 }
 
-void CMainFrame::SendStatusMessage(CString msg, int nTimeOut)
+void CMainFrame::SendStatusMessage(CString msg, int nTimeOut, bool bRevealStatusBar /* = false */,
+                                   bool bKeepVisibleOnMediaLoad /* = false */)
 {
     const auto timerId = TimerOneTimeSubscriber::STATUS_ERASE;
 
     m_timerOneTime.Unsubscribe(timerId);
+
+    // A non-revealing replacement cannot inherit a forced-visible status bar from an API
+    // message whose timer has just been cancelled.
+    if (m_bKeepTempStatusBarVisibleOnMediaLoad && !(nTimeOut > 0 && bRevealStatusBar)) {
+        RestoreStatusBarMessageHold();
+    }
+    m_bKeepTempStatusBarVisibleOnMediaLoad = false;
 
     m_tempstatus_msg.Empty();
     if (nTimeOut <= 0) {
@@ -19362,10 +20686,22 @@ void CMainFrame::SendStatusMessage(CString msg, int nTimeOut)
     }
 
     m_tempstatus_msg = msg;
-    m_timerOneTime.Subscribe(timerId, [this] { m_tempstatus_msg.Empty(); }, nTimeOut);
+    m_bKeepTempStatusBarVisibleOnMediaLoad = bRevealStatusBar && bKeepVisibleOnMediaLoad;
+    // A caller may briefly reveal a preset-hidden status bar; re-hide it when the
+    // message times out so recurring messages cannot pin it open (#3256).
+    m_timerOneTime.Subscribe(timerId, [this, bRevealStatusBar] {
+        m_tempstatus_msg.Empty();
+        m_bKeepTempStatusBarVisibleOnMediaLoad = false;
+        if (bRevealStatusBar) {
+            RestoreStatusBarMessageHold();
+        }
+    }, nTimeOut);
 
     if (!m_tempstatus_msg.IsEmpty()) {
         m_wndStatusBar.SetStatusMessage(m_tempstatus_msg);
+        if (bRevealStatusBar) {
+            ShowStatusBarForMessage();
+        }
     }
 
     m_Lcd.SetStatusMessage(msg, nTimeOut);
@@ -19391,6 +20727,9 @@ void CMainFrame::OpenCurPlaylistItem(REFERENCE_TIME rtStart, bool reopen /* = fa
     }
 
     if (pli.m_bYoutubeDL && (reopen || pli.m_fns.GetHead() == pli.m_ydlSourceURL && m_sydlLastProcessURL != pli.m_ydlSourceURL)) {
+        if (DeferIfNested(DeferredActionType::Open, [this, rtStart, reopen, abRepeat] { OpenCurPlaylistItem(rtStart, reopen, abRepeat); })) {
+            return;
+        }
         if (!CloseMediaBeforeOpen()) {
             return;
         }
@@ -19421,6 +20760,33 @@ void CMainFrame::AddCurDevToPlaylist()
 
 void CMainFrame::OpenMedia(CAutoPtr<OpenMediaData> pOMD)
 {
+    ASSERT(!InSendMessage());
+
+    // split from OpenMediaInternal so the direct close inside it, and the one in
+    // OnClose, can bypass the depth check that only the wrappers make
+    if (m_nDeferredActionDepth > 0) {
+        // requested from inside a scope holder (OnTimer, OnGraphNotify, another
+        // open or close, MediaControl*); run it once they have returned. The
+        // holder keeps the data until then and frees it if the request is dropped
+        auto pHeld = std::make_shared<CAutoPtr<OpenMediaData>>(pOMD);
+        m_deferredActions.push_back({ DeferredActionType::Open, [this, pHeld] {
+            CAutoPtr<OpenMediaData> p(*pHeld);
+            OpenMedia(p);
+        } });
+        return;
+    }
+    CDeferredActionScope actionScope(*this);
+    OpenMediaInternal(pOMD);
+}
+
+void CMainFrame::OpenMediaInternal(CAutoPtr<OpenMediaData> pOMD)
+{
+    // Next media load: stop force-showing the status bar that an earlier error revealed. A
+    // host-supplied status message keeps its own three-second reveal across this transition.
+    if (!m_bKeepTempStatusBarVisibleOnMediaLoad) {
+        RestoreStatusBarMessageHold();
+    }
+
     auto pFileData = dynamic_cast<const OpenFileData*>(pOMD.m_p);
     //auto pDVDData = dynamic_cast<const OpenDVDData*>(pOMD.m_p);
     auto pDeviceData = dynamic_cast<const OpenDeviceData*>(pOMD.m_p);
@@ -19438,6 +20804,20 @@ void CMainFrame::OpenMedia(CAutoPtr<OpenMediaData> pOMD)
 
     const auto& s = AfxGetAppSettings();
 
+    if (m_ActiveGraphNotifyEvCode == EC_PAUSED || m_OnClose_called) {
+        ASSERT(false);
+        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
+        if (CrashReporter::IsEnabled()) {
+            throw 0xdead;
+        }
+        #endif
+        return;
+    }
+    if (m_OnClose_queued) {
+        ASSERT(false);
+        return;
+    }
+
     if (m_bOpenMediaActive) {
         if (USE_LOGGER(s)) {
             PLAYER_LOG(_T("CMainFrame::OpenMedia (thread %lu) -> skipping because there already is an active OpenMedia call"), GetCurrentThreadId());
@@ -19454,7 +20834,15 @@ void CMainFrame::OpenMedia(CAutoPtr<OpenMediaData> pOMD)
     }
     m_bOpenMediaActive = true;
 
-    if (!CloseMediaBeforeOpen()) {
+    // the one place the close runs directly: the wrapper holds the scope, and the
+    // open needs the close to have finished before it continues
+    if (m_eMediaLoadState == MLS::LOADED || m_eMediaLoadState == MLS::LOADING || m_eMediaLoadState == MLS::FAILING) {
+        CloseMediaInternal(true);
+    }
+    if (m_eMediaLoadState != MLS::CLOSED || AfxGetMyApp()->m_fClosingState) {
+        PLAYER_LOG(_T("CMainFrame::OpenMedia - unexpected loadstate %d"), m_eMediaLoadState);
+        FLUSH_LOGGER();
+        ASSERT(false);
         m_bOpenMediaActive = false;
         return;
     }
@@ -19488,6 +20876,15 @@ void CMainFrame::OpenMedia(CAutoPtr<OpenMediaData> pOMD)
                 }
             }
         }
+    }
+
+    if (m_eMediaLoadState != MLS::CLOSED) {
+        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
+        if (CrashReporter::IsEnabled()) {
+            throw 0xdead;
+        }
+        #endif
+        return;
     }
 
     // clear BD playlist if we are not currently opening something from it
@@ -19609,8 +21006,16 @@ bool CMainFrame::DisplayChange()
     return true;
 }
 
+// Closes the current file so the caller can do something else (yt-dlp, a dialog)
+// and then open. The close has to have run when this returns, so it cannot be
+// reached while a scope holder is on the stack: callers defer themselves as a
+// whole first (DeferIfNested), and a caller that gets here regardless is refused.
 bool CMainFrame::CloseMediaBeforeOpen()
 {
+    if (m_nDeferredActionDepth > 0) {
+        ASSERT(false);
+        return false;
+    }
     if (m_eMediaLoadState == MLS::LOADED || m_eMediaLoadState == MLS::LOADING || m_eMediaLoadState == MLS::FAILING) {
         CloseMedia(true);
     } else if (m_eMediaLoadState != MLS::CLOSED) {
@@ -19639,10 +21044,44 @@ void CMainFrame::ForceCloseProcess()
     TerminateProcess(GetCurrentProcess(), 0xDEADBEEF);
 }
 
+void CMainFrame::ThrowAndForceClose()
+{
+    MessageBeep(MB_ICONEXCLAMATION);
+    if (USE_LOGGER(AfxGetAppSettings())) {
+        PLAYER_LOG(_T("CMainFrame::ThrowAndForceClose"));
+        FLUSH_LOGGER();
+    }
+    #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
+    if (CrashReporter::IsEnabled()) {
+        throw 0xdead;
+    }
+    #endif
+    TerminateProcess(GetCurrentProcess(), 0xDEADBEEF);
+}
+
 void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDelete/* = false*/)
 {
     TRACE(_T("CMainFrame::CloseMedia\n"));
 
+    ASSERT(!InSendMessage());
+
+    // split from CloseMediaInternal so OnClose and OpenMediaInternal, which already
+    // hold the scope, can close directly; only the wrappers check the depth
+    if (m_nDeferredActionDepth > 0) {
+        // requested from inside a scope holder (OnTimer, OnGraphNotify, another
+        // open or close, MediaControl*), through a dialog they raised or
+        // directly; run it once they have returned
+        m_deferredActions.push_back({ DeferredActionType::Close, [this, bNextIsQueued, bPendingFileDelete] {
+            CloseMedia(bNextIsQueued, bPendingFileDelete);
+        } });
+        return;
+    }
+    CDeferredActionScope actionScope(*this);
+    CloseMediaInternal(bNextIsQueued, bPendingFileDelete);
+}
+
+void CMainFrame::CloseMediaInternal(bool bNextIsQueued/* = false*/, bool bPendingFileDelete/* = false*/)
+{
     auto& s = AfxGetAppSettings();
 
     bool hibernating = (m_dwLastPause == 1ULL);
@@ -19653,6 +21092,10 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
     }
     m_bUseSeekPreview = false;
     m_bDVDStillOn = false;
+
+    if (m_ActiveGraphNotifyEvCode == EC_PAUSED) {
+        ThrowAndForceClose();
+    }
 
     if (m_eMediaLoadState == MLS::CLOSED) {
         if (USE_LOGGER(s)) {
@@ -19691,9 +21134,11 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
         ASSERT(!m_bSettingUpMenus);
     }
 
+    bool app_closing = !this->IsWindowVisible();
+
     bool savehistory = false;
     if (GetLoadState() == MLS::LOADED) {
-        if (GetMediaState() == State_Running) {
+        if (!app_closing && GetMediaState() == State_Running) {
             MediaControlPause(true);
         }
 
@@ -19793,6 +21238,13 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
             CAutoLock lck(&lockModalDialog);
         }
 
+        // close RAR entry selector dialog
+        if (rarEntrySelectorDlg) {
+            rarEntrySelectorDlg->SendMessage(WM_EXTERNALCLOSE, 0, 0);
+            // wait till dialog has been closed
+            CAutoLock lck(&lockModalDialog);
+        }
+
         // abort current graph task
         if (m_pGB) {
             if (!m_pAMOP) {
@@ -19823,11 +21275,11 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
             bool killprocess = true;
             bool processmsg = true;
             bool extendedwait = false;
-            bool app_closing = !this->IsWindowVisible();
             if (app_closing) {
-                waitdur += 4000ULL;
+                waitdur += 12000ULL;
             }
             int pm = 0;
+            bool file_checked = false;
             while (processmsg) {
                 dwWait = MsgWaitForMultipleObjects(1, &handle, FALSE, (DWORD)std::min(waitdur, 1500ULL), QS_POSTMESSAGE | QS_SENDMESSAGE);
                 switch (dwWait) {
@@ -19884,8 +21336,41 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
                     if (tckill > cur) {
                         waitdur = tckill - cur;
                     } else {
-                        if (extendedwait || m_fFullScreen || s.hMasterWnd || hibernating || app_closing) {
+                        if (!file_checked) {
+                            file_checked = true;
+                            if (!lastOpenFile.IsEmpty() && !PathUtils::IsURL(lastOpenFile)) {
+                                // check file existance, this should spin up hdd
+                                ULONGLONG tc1 = GetTickCount64();
+                                CPath path = CPath(lastOpenFile);
+                                bool exists = path.FileExists();
+                                ULONGLONG tc2 = GetTickCount64();
+                                if (tc2 - tc1 >= 500) {
+                                    // delay is likely caused by pending IO
+                                    if (!app_closing) {
+                                        m_closingmsg = L"File close delay is caused by harddrive resuming from sleep mode";
+                                        m_wndStatusBar.SetStatusMessage(m_closingmsg);
+                                        if (USE_LOGGER(s)) {
+                                            PLAYER_LOG(_T("CMainFrame::CloseMedia - File close delay is caused by harddrive resuming from sleep mode"));
+                                        }
+                                    }
+                                }
+                                if (exists) {
+                                    waitdur = 500ULL;
+                                    tckill = GetTickCount64() + waitdur;
+                                    continue;
+                                }
+                            }
+                        }
+
+                        if (extendedwait || m_fFullScreen || s.hMasterWnd || hibernating || app_closing || m_OnClose_queued) {
                             processmsg = false;
+                            #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER && (MPC_VERSION_REV > 10)
+                            if (extendedwait && CrashReporter::IsEnabled()) {
+                                if (IDYES == AfxMessageBox(L"It looks like the filter graph might be deadlocked.\n\nClick YES to submit a crash report.\nClick NO to terminate the player process.", MB_ICONEXCLAMATION | MB_YESNO, 0)) {
+                                    throw 0xdead;
+                                }
+                            }
+                            #endif
                         } else {
                             CString timeoutmsg;
                             if (s.iDSVideoRendererType == VIDRNDT_DS_MADVR) {
@@ -19942,7 +21427,8 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
         m_bUseSeekPreview = false;
     }
 
-    // stop the graph before destroying it
+    // update UI for stopped state
+    // the graph itself is stopped in CloseMediaPrivate(), which is called below by graph thread (or directly)
     OnPlayStop(true);
 
     // clear any active osd messages
@@ -19981,11 +21467,11 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
         bool killprocess = true;
         bool processmsg = true;
         bool extendedwait = false;
-        bool app_closing = !this->IsWindowVisible();
         if (app_closing) {
-            waitdur += 4000ULL;
+            waitdur += 12000ULL;
         }
         int pm = 0;
+        bool file_checked = false;
         while (processmsg) {
             // This needs to at least wake for QS_SENDMESSAGE because otherwise graph won't terminate until this times out.
             // It also needs PeekMessage, because that triggers internal dispatch of certain pending messages.
@@ -20050,24 +21536,50 @@ void CMainFrame::CloseMedia(bool bNextIsQueued/* = false*/, bool bPendingFileDel
                 if (tckill > cur) {
                     waitdur = tckill - cur;
                 } else {
-                    if (extendedwait || m_fFullScreen || s.hMasterWnd || hibernating || app_closing) {
-                        processmsg = false;
-                    } else {
-                        CString timeoutmsg;
-                        if (!m_pGB && m_pGB_preview) {
-#if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER && (MPC_VERSION_REV > 10) && 0
-                            if (CrashReporter::IsEnabled()) {
-                                throw 1;
+                    if (!file_checked) {
+                        file_checked = true;
+                        if (!lastOpenFile.IsEmpty() && !PathUtils::IsURL(lastOpenFile)) {
+                            // check file existance, this should spin up hdd
+                            ULONGLONG tc1 = GetTickCount64();
+                            CPath path = CPath(lastOpenFile);
+                            bool exists = path.FileExists();
+                            ULONGLONG tc2 = GetTickCount64();
+                            if (tc2 - tc1 >= 500) {
+                                // delay is likely caused by pending IO
+                                if (!app_closing) {
+                                    m_closingmsg = L"File close delay is caused by harddrive resuming from sleep mode";
+                                    m_wndStatusBar.SetStatusMessage(m_closingmsg);
+                                    if (USE_LOGGER(s)) {
+                                        PLAYER_LOG(_T("CMainFrame::CloseMedia - File close delay is caused by harddrive resuming from sleep mode"));
+                                    }
+                                }
                             }
-#endif
-                            timeoutmsg = L"Timeout when closing preview filter graph.\n\nClick YES to terminate player process. Click NO to wait longer (up to 15 seconds).";
-                        } else {
-                            if (m_pMVRS) {
-                                timeoutmsg = L"Timeout when closing filter graph.\n\nIf this happens often, try one of these solutions:\n- Use MPC Video renderer instead of MadVR\n- Use AMD GPU driver 24.8.1 (or older)(newer ones have compatibility issue with MadVR)\n\nClick YES to terminate player process. Click NO to wait longer (up to 15 seconds).";
-                            } else {
-                                timeoutmsg = L"Timeout when closing filter graph.\n\nClick YES to terminate player process. Click NO to wait longer (up to 15 seconds).";
+                            if (exists) {
+                                waitdur = 500ULL;
+                                tckill = GetTickCount64() + waitdur;
+                                continue;
                             }
                         }
+                    }
+
+                    if (extendedwait || m_fFullScreen || s.hMasterWnd || hibernating || app_closing || m_OnClose_queued) {
+                        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER && (MPC_VERSION_REV > 10)
+                        if (extendedwait && CrashReporter::IsEnabled()) {
+                            if (IDYES == AfxMessageBox(L"It looks like the filter graph might be deadlocked.\n\nClick YES to submit a crash report.\nClick NO to terminate the player process.", MB_ICONEXCLAMATION | MB_YESNO, 0)) {
+                                throw 0xdead;
+                            }
+                        }
+                        #endif
+                        processmsg = false;
+                    } else {
+                        if (!m_pGB && !m_pGB_preview) {
+                            waitdur = 500ULL;
+                            tckill = GetTickCount64() + waitdur;
+                            extendedwait = true;
+                            continue;
+                        }
+
+                        CString timeoutmsg = L"Timeout when closing filter graph.\n\nClick YES to terminate player process. Click NO to wait longer (up to 15 seconds).";
                         if (USE_LOGGER(s)) {
                             PLAYER_LOG(_T("CMainFrame::CloseMedia - Timeout when closing filter graph"));
                         }
@@ -20146,6 +21658,115 @@ void CMainFrame::StartTunerScan(CAutoPtr<TunerScanData> pTSD)
 void CMainFrame::StopTunerScan()
 {
     m_bStopTunerScan = true;
+}
+
+void CMainFrame::StartHeadlessDVBScan()
+{
+    const CAppSettings& s = AfxGetAppSettings();
+
+    m_headlessDVBScanChannels.clear();
+
+    CAutoPtr<TunerScanData> pTSD(DEBUG_NEW TunerScanData);
+    pTSD->Hwnd = m_hWnd;
+    pTSD->FrequencyStart = s.cmdlnDVBScan.ulFrequencyStart;
+    pTSD->FrequencyStop = s.cmdlnDVBScan.ulFrequencyStop;
+    // Bandwidth is kHz in TunerScanData and MHz in the profile. This is the
+    // same conversion CTunerScanDlg makes when it loads its fields, so a
+    // headless run and a dialog run scan identically for identical settings.
+    pTSD->Bandwidth = s.cmdlnDVBScan.ulBandwidth ? s.cmdlnDVBScan.ulBandwidth
+                      : (ULONG)s.iBDABandwidth * 1000;
+    pTSD->SymbolRate = s.cmdlnDVBScan.ulSymbolRate ? s.cmdlnDVBScan.ulSymbolRate
+                       : (ULONG)s.iBDASymbolRate;
+    pTSD->Offset = s.fBDAUseOffset ? s.iBDAOffset : 0;
+
+    StartTunerScan(pTSD);
+}
+
+LRESULT CMainFrame::OnHeadlessScanNewChannel(WPARAM wParam, LPARAM lParam)
+{
+    if (!m_bHeadlessDVBScan) {
+        return FALSE;
+    }
+
+    const CAppSettings& s = AfxGetAppSettings();
+    const size_t maxChannelsNum = ID_NAVIGATE_JUMPTO_SUBITEM_END - ID_NAVIGATE_JUMPTO_SUBITEM_START + 1;
+
+    try {
+        CBDAChannel channel((LPCTSTR)lParam);
+        // The dialog applies this filter as it fills its list rather than at
+        // save time, so apply it here too.
+        if (!s.fBDAIgnoreEncryptedChannels || !channel.IsEncrypted()) {
+            if (m_headlessDVBScanChannels.size() < maxChannelsNum) {
+                channel.SetPrefNumber((int)m_headlessDVBScanChannels.size());
+                m_headlessDVBScanChannels.push_back(channel);
+            }
+        }
+    } catch (CException* e) {
+        // A record that will not tokenise is dropped and the scan continues,
+        // which is what CTunerScanDlg::OnNewChannel does with the same failure.
+        TRACE(_T("/dvbscan: failed to parse a scanned channel record\n"));
+        e->Delete();
+    }
+
+    return TRUE;
+}
+
+LRESULT CMainFrame::OnHeadlessScanEnd(WPARAM wParam, LPARAM lParam)
+{
+    if (!m_bHeadlessDVBScan) {
+        return FALSE;
+    }
+    FinishHeadlessDVBScan();
+    return TRUE;
+}
+
+void CMainFrame::FinishHeadlessDVBScan()
+{
+    CAppSettings& s = AfxGetAppSettings();
+
+    // The serializer the web interface uses, not a second copy of it: whatever
+    // /dvb/channels.json would say about these channels, this file says too.
+    const CStringA json = DVBChannelsToJSON(m_headlessDVBScanChannels);
+
+    bool bWritten = false;
+    if (!s.cmdlnDVBScan.strOutputPath.IsEmpty()) {
+        CFile file;
+        CFileException fe;
+        if (file.Open(s.cmdlnDVBScan.strOutputPath,
+                      CFile::modeCreate | CFile::modeWrite | CFile::typeBinary, &fe)) {
+            try {
+                file.Write((LPCSTR)json, json.GetLength());
+                bWritten = true;
+            } catch (CFileException* pfe) {
+                pfe->Delete();
+            }
+            file.Close();
+        }
+    }
+
+    if (!bWritten) {
+        // Losing the result silently would leave a caller unable to tell an
+        // empty scan from an unwritable path.
+        TRACE(_T("/dvbscan: could not write the result to '%s'\n"),
+              s.cmdlnDVBScan.strOutputPath.GetString());
+    }
+
+    // /dvbscansave: the scan result becomes the saved channel list, so that a
+    // following /device run has something to tune. It replaces the list rather
+    // than merging into it the way CTunerScanDlg::OnBnClickedSave does, because
+    // a headless run should give the same result whatever was saved before. The
+    // pref numbers are already 0..n-1 in scan order, and the first channel is
+    // made the last watched one, which is the one /device tunes. An empty scan
+    // leaves the saved list alone. Nothing points into the old list here:
+    // StartTunerScan reset the DVB state. The profile itself is written by
+    // SaveSettings on the way out, like every other setting.
+    if (s.cmdlnDVBScan.bSaveChannels && !m_headlessDVBScanChannels.empty()) {
+        s.m_DVBChannels = m_headlessDVBScanChannels;
+        s.nDVBLastChannel = s.m_DVBChannels.front().GetPrefNumber();
+    }
+
+    m_bHeadlessDVBScan = false;
+    PostMessage(WM_CLOSE);
 }
 
 HRESULT CMainFrame::SetChannel(int nChannel)
@@ -20337,11 +21958,19 @@ void CMainFrame::SetLoadState(MLS eState)
         ASSERT(false);
         if (USE_LOGGER(AfxGetAppSettings())) {
             PLAYER_LOG(_T("CMainFrame::SetLoadState - unexpected state change: %d -> %d"), m_eMediaLoadState, eState);
+            FLUSH_LOGGER();
         }
+        #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
+        if (CrashReporter::IsEnabled()) {
+            if (GetCurrentThreadId() != AfxGetApp()->m_nThreadID) {
+                throw 0xdead;
+            }
+        }
+        #endif
     }
 
     m_eMediaLoadState = eState;
-    SendAPICommand(CMD_STATE, L"%d", static_cast<int>(eState));
+    SendApiNotify(CMD_STATE, static_cast<int>(eState));
     if (eState == MLS::LOADED) {
         m_controls.DelayShowNotLoaded(false);
         m_eventc.FireEvent(MpcEvent::MEDIA_LOADED);
@@ -20382,7 +22011,7 @@ inline bool CMainFrame::IsStateClosingAborting()
 void CMainFrame::SetPlayState(MPC_PLAYSTATE iState)
 {
     m_Lcd.SetPlayState((CMPC_Lcd::PlayState)iState);
-    SendAPICommand(CMD_PLAYMODE, L"%d", iState);
+    SendApiNotify(CMD_PLAYMODE, iState);
 
     if (m_fEndOfStream) {
         SendAPICommand(CMD_NOTIFYENDOFSTREAM, L"\0");     // do not pass NULL here!
@@ -20767,7 +22396,65 @@ void CMainFrame::ResetSubtitlePosAndSize(bool repaint /* = false*/)
 }
 
 
-void CMainFrame::ProcessAPICommand(COPYDATASTRUCT* pCDS)
+static bool ParseAPIStatusMessage(const COPYDATASTRUCT* pCDS, CStringW& message)
+{
+    constexpr size_t maxCodeUnits = 512;
+    if (!pCDS || !pCDS->lpData || pCDS->cbData < 2 * sizeof(wchar_t)
+            || pCDS->cbData > (maxCodeUnits + 1) * sizeof(wchar_t)
+            || pCDS->cbData % sizeof(wchar_t) != 0) {
+        return false;
+    }
+
+    const wchar_t* const value = static_cast<const wchar_t*>(pCDS->lpData);
+    const size_t codeUnits = pCDS->cbData / sizeof(wchar_t) - 1;
+    if (value[codeUnits] != L'\0' || wmemchr(value, L'\0', codeUnits)) {
+        return false;
+    }
+
+    for (size_t i = 0; i < codeUnits; i++) {
+        const wchar_t codeUnit = value[i];
+        if (codeUnit >= 0xD800 && codeUnit <= 0xDBFF) {
+            if (++i >= codeUnits || value[i] < 0xDC00 || value[i] > 0xDFFF) {
+                return false;
+            }
+        } else if ((codeUnit >= 0xDC00 && codeUnit <= 0xDFFF)
+                   || codeUnit < 0x20
+                   || (codeUnit >= 0x7F && codeUnit <= 0x9F)
+                   || codeUnit == 0x2028 || codeUnit == 0x2029) {
+            return false;
+        }
+    }
+
+    message.SetString(value, static_cast<int>(codeUnits));
+    return true;
+}
+
+static bool ParseAPIInteger(const COPYDATASTRUCT* pCDS, int minimum, int maximum, int& result)
+{
+    if (!pCDS || !pCDS->lpData || pCDS->cbData < sizeof(wchar_t)
+            || pCDS->cbData % sizeof(wchar_t) != 0) {
+        return false;
+    }
+
+    const wchar_t* const value = static_cast<const wchar_t*>(pCDS->lpData);
+    const size_t length = pCDS->cbData / sizeof(wchar_t);
+    if (length > 4 || value[length - 1] != L'\0'
+            || wmemchr(value, L'\0', length - 1)
+            || value[0] < L'0' || value[0] > L'9') {
+        return false;
+    }
+
+    wchar_t* end = nullptr;
+    const long parsed = wcstol(value, &end, 10);
+    if (end == value || *end != L'\0' || parsed < minimum || parsed > maximum) {
+        return false;
+    }
+
+    result = static_cast<int>(parsed);
+    return true;
+}
+
+void CMainFrame::ProcessAPICommand(HWND hSender, COPYDATASTRUCT* pCDS)
 {
     CAtlList<CString> fns;
     REFERENCE_TIME rtPos = 0;
@@ -20852,6 +22539,24 @@ void CMainFrame::ProcessAPICommand(COPYDATASTRUCT* pCDS)
                 m_OSD.DisplayMessage(OSD_TOPLEFT, m_wndStatusBar.GetStatusTimer(), 2000);
             }
             break;
+        case CMD_SETVOLUME: {
+            int volume;
+            if (hSender == AfxGetAppSettings().hMasterWnd
+                    && ParseAPIInteger(pCDS, 0, 100, volume) && volume != GetVolume()) {
+                // SetVolume posts the canonical volume-change notification.
+                m_wndToolBar.SetVolume(volume);
+            }
+            break;
+        }
+        case CMD_SETMUTE: {
+            int mute;
+            if (hSender == AfxGetAppSettings().hMasterWnd
+                    && ParseAPIInteger(pCDS, 0, 1, mute) && (mute != 0) != IsMuted()) {
+                m_wndToolBar.SetMute(mute != 0);
+                OnPlayVolume(ID_VOLUME_MUTE);
+            }
+            break;
+        }
         case CMD_SETAUDIODELAY:
             rtPos = (REFERENCE_TIME)_wtol((LPCWSTR)pCDS->lpData) * 10000;
             SetAudioDelay(rtPos);
@@ -20880,13 +22585,19 @@ void CMainFrame::ProcessAPICommand(COPYDATASTRUCT* pCDS)
             SendAudioTracksToApi();
             break;
         case CMD_GETCURRENTAUDIOTRACK:
-            SendAPICommand(CMD_CURRENTAUDIOTRACK, L"%d", GetCurrentAudioTrackIdx());
+            SendApiNotify(CMD_CURRENTAUDIOTRACK, GetCurrentAudioTrackIdx());
             break;
         case CMD_GETCURRENTSUBTITLETRACK:
-            SendAPICommand(CMD_CURRENTSUBTITLETRACK, L"%d", GetCurrentSubtitleTrackIdx());
+            SendApiNotify(CMD_CURRENTSUBTITLETRACK, GetCurrentSubtitleTrackIdx());
             break;
         case CMD_GETCURRENTPOSITION:
             SendCurrentPositionToApi();
+            break;
+        case CMD_GETVOLUME:
+            SendCurrentVolumeToApi(true);
+            break;
+        case CMD_GETMUTE:
+            SendCurrentMuteToApi(true);
             break;
         case CMD_GETNOWPLAYING:
             SendNowPlayingToApi();
@@ -20926,9 +22637,35 @@ void CMainFrame::ProcessAPICommand(COPYDATASTRUCT* pCDS)
             ApplyPanNScanPresetString();
             break;
         case CMD_OSDSHOWMESSAGE:
-            ShowOSDCustomMessageApi((MPC_OSDDATA*)pCDS->lpData);
+            if (pCDS->lpData && pCDS->cbData >= sizeof(MPC_OSDDATA)) {
+                ShowOSDCustomMessageApi((MPC_OSDDATA*)pCDS->lpData);
+            }
             break;
+        case CMD_STATUSSHOWMESSAGE: {
+            CStringW message;
+            const CAppSettings& settings = AfxGetAppSettings();
+            if (hSender == settings.hMasterWnd && IsWindow(hSender)
+                    && ParseAPIStatusMessage(pCDS, message)) {
+                SendStatusMessage(message, 3000, true, true);
+            }
+            break;
+        }
     }
+}
+
+bool CMainFrame::SendAPIStringTo(HWND hTarget, MPCAPI_COMMAND nCommand, const CStringW& payload)
+{
+    COPYDATASTRUCT data = {};
+    data.cbData = static_cast<DWORD>((payload.GetLength() + 1) * sizeof(wchar_t));
+    data.dwData = nCommand;
+    data.lpData = const_cast<wchar_t*>(payload.GetString());
+
+    DWORD_PTR result = 0;
+    return SendMessageTimeout(hTarget, WM_COPYDATA, reinterpret_cast<WPARAM>(GetSafeHwnd()),
+                              reinterpret_cast<LPARAM>(&data),
+                              // fire-and-forget; the timeout keeps a slow target from stalling our UI
+                              // thread, but is generous enough that a merely busy target still gets it
+                              SMTO_ABORTIFHUNG | SMTO_ERRORONEXIT, 500, &result) != 0;
 }
 
 void CMainFrame::SendAPICommand(MPCAPI_COMMAND nCommand, LPCWSTR fmt, ...)
@@ -21161,7 +22898,7 @@ void CMainFrame::SendSubtitleTracksToApi()
 
                             if (subInput.pSubStream == m_pCurrentSubInput.pSubStream
                                 && dwFlags & (AMSTREAMSELECTINFO_ENABLED | AMSTREAMSELECTINFO_EXCLUSIVE)) {
-                                iSelected = j;
+                                iSelected = i;
                             }
 
                             if (!strSubs.IsEmpty()) {
@@ -21231,7 +22968,7 @@ void CMainFrame::SendAudioTracksToApi()
                 if (FAILED(m_pAudioSwitcherSS->Info(i, &pmt, &dwFlags, &lcid, &dwGroup, &pszName, nullptr, nullptr))) {
                     return;
                 }
-                if (dwFlags == AMSTREAMSELECTINFO_EXCLUSIVE) {
+                if (dwFlags & (AMSTREAMSELECTINFO_ENABLED | AMSTREAMSELECTINFO_EXCLUSIVE)) {
                     currentStream = i;
                 }
                 CString name(pszName);
@@ -21312,9 +23049,162 @@ void CMainFrame::SendCurrentPositionToApi(bool fNotifySeek)
     }
 }
 
+void CMainFrame::SendCurrentVolumeToApi(bool force)
+{
+    if (!AfxGetAppSettings().hMasterWnd) {
+        return;
+    }
+
+    const int volume = GetVolume();
+    if (force || volume != m_lastApiVolume) {
+        if (m_hostIntApiVersion > 0) {
+            // Host speaks the integer channel: deliver non-blocking, no buffer to keep alive.
+            PostApiInt(AfxGetAppSettings().hMasterWnd, MPCINT_CURRENTVOLUME, volume);
+            m_lastApiVolume = volume;
+        } else {
+            CStringW payload;
+            payload.Format(L"%d", volume);
+            // Only latch the value when the host actually received it, so a send that
+            // timed out against a busy host is retried on the next change.
+            if (SendAPIStringTo(AfxGetAppSettings().hMasterWnd, CMD_CURRENTVOLUME, payload)) {
+                m_lastApiVolume = volume;
+            }
+        }
+    }
+}
+
+void CMainFrame::SendCurrentMuteToApi(bool force)
+{
+    if (!AfxGetAppSettings().hMasterWnd) {
+        return;
+    }
+
+    const int mute = IsMuted() ? 1 : 0;
+    if (force || mute != m_lastApiMute) {
+        if (m_hostIntApiVersion > 0) {
+            PostApiInt(AfxGetAppSettings().hMasterWnd, MPCINT_CURRENTMUTE, mute);
+            m_lastApiMute = mute;
+        } else {
+            CStringW payload;
+            payload.Format(L"%d", mute);
+            if (SendAPIStringTo(AfxGetAppSettings().hMasterWnd, CMD_CURRENTMUTE, payload)) {
+                m_lastApiMute = mute;
+            }
+        }
+    }
+}
+
+void CMainFrame::PostApiInt(HWND hTarget, WORD command, int value)
+{
+    if (hTarget && WM_MPCAPI_INT) {
+        // Non-blocking: the value travels inside the message, so there is no buffer to
+        // keep alive and no need to wait for the target to process it (unlike WM_COPYDATA).
+        ::PostMessage(hTarget, WM_MPCAPI_INT, reinterpret_cast<WPARAM>(GetSafeHwnd()),
+                      MPCAPI_INT_MAKELPARAM(value, command));
+    }
+}
+
+// Map a host->MPC integer command to its WM_COPYDATA equivalent (0 if not INT-able).
+static MPCAPI_COMMAND IntCommandToApi(WORD intCmd)
+{
+    switch (intCmd) {
+        case MPCINT_SETVOLUME:              return CMD_SETVOLUME;
+        case MPCINT_SETMUTE:                return CMD_SETMUTE;
+        case MPCINT_GETVOLUME:              return CMD_GETVOLUME;
+        case MPCINT_GETMUTE:                return CMD_GETMUTE;
+        case MPCINT_STOP:                   return CMD_STOP;
+        case MPCINT_CLOSEFILE:              return CMD_CLOSEFILE;
+        case MPCINT_PLAYPAUSE:              return CMD_PLAYPAUSE;
+        case MPCINT_PLAY:                   return CMD_PLAY;
+        case MPCINT_PAUSE:                  return CMD_PAUSE;
+        case MPCINT_CLEARPLAYLIST:          return CMD_CLEARPLAYLIST;
+        case MPCINT_STARTPLAYLIST:          return CMD_STARTPLAYLIST;
+        case MPCINT_TOGGLEFULLSCREEN:       return CMD_TOGGLEFULLSCREEN;
+        case MPCINT_JUMPFORWARDMED:         return CMD_JUMPFORWARDMED;
+        case MPCINT_JUMPBACKWARDMED:        return CMD_JUMPBACKWARDMED;
+        case MPCINT_INCREASEVOLUME:         return CMD_INCREASEVOLUME;
+        case MPCINT_DECREASEVOLUME:         return CMD_DECREASEVOLUME;
+        case MPCINT_SHADER_TOGGLE:          return CMD_SHADER_TOGGLE;
+        case MPCINT_CLOSEAPP:               return CMD_CLOSEAPP;
+        case MPCINT_SETAUDIOTRACK:          return CMD_SETAUDIOTRACK;
+        case MPCINT_SETSUBTITLETRACK:       return CMD_SETSUBTITLETRACK;
+        case MPCINT_JUMPOFNSECONDS:         return CMD_JUMPOFNSECONDS;
+        case MPCINT_SETAUDIODELAY:          return CMD_SETAUDIODELAY;
+        case MPCINT_SETSUBTITLEDELAY:       return CMD_SETSUBTITLEDELAY;
+        case MPCINT_GETCURRENTAUDIOTRACK:   return CMD_GETCURRENTAUDIOTRACK;
+        case MPCINT_GETCURRENTSUBTITLETRACK:return CMD_GETCURRENTSUBTITLETRACK;
+        default:                            return static_cast<MPCAPI_COMMAND>(0);
+    }
+}
+
+// Map a MPC->host notification to its integer-channel command (0 if not INT-able).
+static WORD ApiCommandToInt(MPCAPI_COMMAND cmd)
+{
+    switch (cmd) {
+        case CMD_CURRENTVOLUME:        return MPCINT_CURRENTVOLUME;
+        case CMD_CURRENTMUTE:          return MPCINT_CURRENTMUTE;
+        case CMD_STATE:                return MPCINT_STATE;
+        case CMD_PLAYMODE:             return MPCINT_PLAYMODE;
+        case CMD_CURRENTAUDIOTRACK:    return MPCINT_CURRENTAUDIOTRACK;
+        case CMD_CURRENTSUBTITLETRACK: return MPCINT_CURRENTSUBTITLETRACK;
+        default:                       return 0;
+    }
+}
+
+LRESULT CMainFrame::OnApiIntMessage(WPARAM wParam, LPARAM lParam)
+{
+    const HWND hSender = reinterpret_cast<HWND>(wParam);
+    const WORD command = MPCAPI_INT_COMMAND_OF(lParam);
+    const int value = MPCAPI_INT_VALUE_OF(lParam);
+    CAppSettings& s = AfxGetAppSettings();
+
+    // Every integer command is honored only from the connected host (same gate as the
+    // WM_COPYDATA setters). HELLO establishes that the host speaks this channel.
+    if (hSender != s.hMasterWnd) {
+        return 0;
+    }
+
+    if (command == MPCINT_HELLO) {
+        m_hostIntApiVersion = value;
+        PostApiInt(hSender, MPCINT_HELLO, MPCAPI_INT_VERSION);
+        return 0;
+    }
+
+    // Reuse ProcessAPICommand so an integer command shares exactly the same handling and
+    // sender gating as its WM_COPYDATA form; the value is passed as the string parameter.
+    const MPCAPI_COMMAND cmd = IntCommandToApi(command);
+    if (cmd) {
+        CStringW payload;
+        payload.Format(L"%d", value); // ignored by parameterless commands
+        COPYDATASTRUCT cds = {};
+        cds.dwData = cmd;
+        cds.cbData = static_cast<DWORD>((payload.GetLength() + 1) * sizeof(wchar_t));
+        cds.lpData = const_cast<wchar_t*>(payload.GetString());
+        ProcessAPICommand(hSender, &cds);
+    }
+    return 0;
+}
+
+void CMainFrame::SendApiNotify(MPCAPI_COMMAND cmd, int value)
+{
+    const CAppSettings& s = AfxGetAppSettings();
+    if (!s.hMasterWnd) {
+        return;
+    }
+    const WORD intCmd = ApiCommandToInt(cmd);
+    if (m_hostIntApiVersion > 0 && intCmd) {
+        PostApiInt(s.hMasterWnd, intCmd, value);
+    } else {
+        SendAPICommand(cmd, L"%d", value);
+    }
+}
+
 void CMainFrame::ShowOSDCustomMessageApi(const MPC_OSDDATA* osdData)
 {
-    m_OSD.DisplayMessage((OSD_MESSAGEPOS)osdData->nMsgPos, osdData->strMsg, osdData->nDurationMS);
+    // strMsg is a fixed-size field in a host-supplied buffer; bound the read so a
+    // non-terminated field cannot over-read past the struct.
+    const CStringW msg(osdData->strMsg, static_cast<int>(wcsnlen(osdData->strMsg, _countof(osdData->strMsg))));
+    m_OSD.DisplayMessage((OSD_MESSAGEPOS)osdData->nMsgPos, msg, osdData->nDurationMS);
 }
 
 void CMainFrame::JumpOfNSeconds(int nSeconds)
@@ -21489,7 +23379,7 @@ void CMainFrame::OnFileOpendirectory()
     }
 
     m_wndPlaylistBar.Open(sl, true);
-    OpenCurPlaylistItem();
+    PostMessage(WM_MPC_OPENCURPLAYLIST, 0, 0);
 }
 
 HRESULT CMainFrame::CreateThumbnailToolbar()
@@ -21783,26 +23673,57 @@ bool CMainFrame::isSafeZone(CPoint pt) {
 
 LRESULT CMainFrame::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 {
+    if (AfxGetMyApp()->m_fClosingState) {
+        if (message == WM_MPC_OPENCURPLAYLIST || message == WM_ACTIVATE || message == WM_SETFOCUS || message == WM_GETMINMAXINFO) {
+            TRACE(_T("Dropped WindowProc because mainframe was destroyed: message 0x%x value %d\n"), message, LOWORD(wParam));
+            return 0;
+        }
+        return __super::WindowProc(message, wParam, lParam);
+    }
+
     if (!m_hWnd) {
         ASSERT(false);
         return 0;
     }
 
-    if (message == WM_MPC_OPENCURPLAYLIST && IsStateClosingAborting()) {
-        // this can happen when a modal dialog is shown during media close, as that runs the main message loop
+    // A message sent from another thread leaves that thread blocked in its stack
+    // while we run, so releasing the graph or the frame here is the same hazard
+    // as doing it under one of the handlers that pump. PostMessage does not get
+    // out of it on its own: a posted message dispatched by a pump running inside
+    // the sent one still reports InSendMessage, so it would come straight back
+    // in. Holding the scope defers instead, and the exit posts once the sent
+    // message has been answered. Not for the destroy messages, which come from
+    // DestroyWindow on this thread and delete the frame under us, and not for
+    // WM_POWERBROADCAST, which has to do its work before it returns and touches
+    // nothing afterwards.
+    std::optional<CDeferredActionScope> sentMessageScope;
+    if (InSendMessage() && message != WM_DESTROY && message != WM_NCDESTROY
+            && message != WM_POWERBROADCAST) {
+        sentMessageScope.emplace(*this);
+    }
+
+    if (message == WM_MPC_OPENCURPLAYLIST && (m_OnClose_called || m_OnClose_queued || IsStateClosingAborting())) {
+        // this can for example happen when a modal dialog is shown during media close, as that runs another message loop
         TRACE(_T("Dropped WindowProc: message 0x%x value %d\n"), message, LOWORD(wParam));
         return 0;
     }
 
+#ifdef DEBUG
     if (message != WM_ENTERIDLE && message != WM_DRAWITEM && IsStateClosingAborting()) {
         TRACE(_T("WindowProc during media close: message 0x%x value %d\n"), message, LOWORD(wParam));
     }
+#endif
 
-    if (message == WM_ACTIVATE || message == WM_SETFOCUS || message == WM_GETMINMAXINFO) {
-        if (AfxGetMyApp()->m_fClosingState) {
-            TRACE(_T("Dropped WindowProc: message 0x%x value %d\n"), message, LOWORD(wParam));
+    if (message == WM_SYSCOMMAND) {
+        UINT nID = LOWORD(wParam) & 0XFFF0;
+        if (nID == SC_CLOSE) {
+            m_OnClose_queued = true;
+            if (!m_OnClose_called) {
+                PostMessage(WM_CLOSE);
+            }
             return 0;
         }
+        return __super::WindowProc(message, wParam, lParam);
     }
 
     if ((message == WM_COMMAND) && (THBN_CLICKED == HIWORD(wParam))) {
@@ -21853,10 +23774,11 @@ LRESULT CMainFrame::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
 
     LRESULT ret = 0;
     bool bCallOurProc = true;
-    if (m_pMVRSR) {
-        // call madVR window proc directly when the interface is available
+    if (m_pMVRSR || m_pMPCVRSR) {
+        // call the video renderer window proc directly when the interface is available
         switch (message) {
             case WM_CLOSE:
+            case WM_SYSCOMMAND:
                 break;
             case WM_MOUSEMOVE:
             case WM_LBUTTONDOWN:
@@ -21864,7 +23786,11 @@ LRESULT CMainFrame::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
                 // CMouseWnd will call madVR window proc
                 break;
             default:
-                bCallOurProc = !m_pMVRSR->ParentWindowProc(m_hWnd, message, &wParam, &lParam, &ret);
+                // when the dedicated fullscreen window hosts the video, CFullscreenWnd forwards its own messages
+                // keyboard messages are re-posted from there to this window, so those still go through here
+                if (m_pVideoWnd != m_pDedicatedFSVideoWnd || (message >= WM_KEYFIRST && message <= WM_KEYLAST) && m_pMVRSR) {
+                    bCallOurProc = !ForwardMessageToRenderer(m_hWnd, message, wParam, lParam, ret);
+                }
         }
     }
     if (bCallOurProc && m_hWnd) {
@@ -21872,6 +23798,18 @@ LRESULT CMainFrame::WindowProc(UINT message, WPARAM wParam, LPARAM lParam)
     }
 
     return ret;
+}
+
+// Forwards a message to the renderer that would otherwise have subclassed hWnd; returns true when it handled the message
+inline bool CMainFrame::ForwardMessageToRenderer(HWND hWnd, UINT message, WPARAM& wParam, LPARAM& lParam, LRESULT& ret)
+{
+    if (m_pMVRSR) {
+        return !!m_pMVRSR->ParentWindowProc(hWnd, message, &wParam, &lParam, &ret);
+    }
+    if (m_pMPCVRSR && (message == WM_MOVE || message == WM_DISPLAYCHANGE)) {
+        return !!m_pMPCVRSR->WindowProcFromParent(hWnd, message, &wParam, &lParam, &ret);
+    }
+    return false;
 }
 
 bool CMainFrame::IsAeroSnapped()
@@ -21907,40 +23845,45 @@ UINT CMainFrame::OnPowerBroadcast(UINT nPowerEvent, LPARAM nEventData)
 
     switch (nPowerEvent) {
         case PBT_APMSUSPEND:            // System is suspending operation.
-        case PBT_APMSTANDBY:
+        case PBT_APMSTANDBY: {
             TRACE(_T("OnPowerBroadcast - suspending\n"));
             bWasPausedBeforeSuspention = FALSE;   
 
+            // API docs says that event must be handled (within 2 sec) before returning from this message handler
+            // So can't use PostMessage for closing file, and a deferred close is no
+            // better: it would run after we have answered. WindowProc leaves this
+            // message alone for that reason, but a pump can still deliver it inside
+            // a handler that holds the graph. Pause instead when that happens, since
+            // it stops playback without releasing anything.
+            const bool bCanCloseDirectly = (m_nDeferredActionDepth == 0);
+
             if (GetLoadState() == MLS::LOADED) {
-                if (AfxGetAppSettings().iReloadAfterLongPause >= 0) {
-                    // save position and close
+                if (bCanCloseDirectly && AfxGetAppSettings().iReloadAfterLongPause >= 0) {
+                    // save position and close file
                     m_reloadFilename = lastOpenFile;
                     m_rtReloadPos = m_wndSeekBar.HasDuration() ? m_wndSeekBar.GetPos() : 0;
                     reloadABRepeat = abRepeat;
                     m_iReloadAudioIdx = GetCurrentAudioTrackIdx();
                     m_iReloadSubIdx = GetCurrentSubtitleTrackIdx();
                     m_dwLastPause = 1ULL; // used as hibernation signal
-                    SendMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+                    OnFileCloseMedia(); // direct: a WM_COMMAND would re-enter WindowProc and defer
                 } else if (GetMediaStateDirect() == State_Running) {
                     bWasPausedBeforeSuspention = TRUE;
                     SendMessage(WM_COMMAND, ID_PLAY_PAUSE);
                 }
-            } else if (GetLoadState() == MLS::LOADING) {
+            } else if (GetLoadState() == MLS::LOADING && bCanCloseDirectly) {
                 m_dwLastPause = 1ULL; // used as hibernation signal
-                SendMessage(WM_COMMAND, ID_FILE_CLOSEMEDIA);
+                OnFileCloseMedia(); // direct, see above
             }
             break;
+        }
         case PBT_APMRESUMESUSPEND:     // System is resuming operation
         case PBT_APMRESUMESTANDBY:
             TRACE(_T("OnPowerBroadcast - resuming\n"));
 
-            if (s.nCLSwitches & CLSW_CLOSE) {
-                PostMessage(WM_CLOSE);
-            } else {
-                // Resume if we paused before suspension.
-                if (bWasPausedBeforeSuspention) {
-                    PostMessage(WM_COMMAND, ID_PLAY_PLAY);
-                }
+            // Resume if we paused before suspension.
+            if (bWasPausedBeforeSuspention) {
+                PostMessage(WM_COMMAND, ID_PLAY_PLAY);
             }
             break;
     }
@@ -22027,7 +23970,63 @@ void CMainFrame::UpdateAudioSwitcher()
         pASF->SetSpeakerConfig(s.fCustomChannelMapping, s.pSpeakerToChannelMap);
         pASF->SetAudioTimeShift(s.fAudioTimeShift ? 10000i64 * s.iAudioTimeShift : 0);
         pASF->SetNormalizeBoost2(s.fAudioNormalize, s.nAudioMaxNormFactor, s.fAudioNormalizeRecover, s.nAudioBoost);
+        ApplyReplayGain();
     }
+}
+
+// Parses a ReplayGain tag value such as "-6.20 dB", "+1.5" or "0.988525" (peak)
+bool CMainFrame::ParseReplayGainValue(LPCWSTR str, float& value)
+{
+    if (!str) {
+        return false;
+    }
+    while (*str == L' ' || *str == L'\t') {
+        str++;
+    }
+    wchar_t* end = nullptr;
+    double d = wcstod(str, &end);
+    if (end == str || !std::isfinite(d)) {
+        return false;
+    }
+    value = float(d);
+    return true;
+}
+
+// Pushes the gain for the current file into the audio switcher, according to the ReplayGain settings
+void CMainFrame::ApplyReplayGain()
+{
+    CComQIPtr<IAudioSwitcherFilter> pASF = FindFilter(__uuidof(CAudioSwitcherFilter), m_pGB);
+    if (!pASF) {
+        return;
+    }
+
+    const CAppSettings& s = AfxGetAppSettings();
+    bool bApply = false;
+    float gain_dB = 0.0f, peak = 0.0f;
+
+    if (s.iReplayGainMode == 1 || s.iReplayGainMode == 2) {
+        // use the preferred tag, falling back to the other one when it is missing
+        bool bUseAlbum = (s.iReplayGainMode == 2) ? m_replayGain.bHasAlbumGain : !m_replayGain.bHasTrackGain;
+        if (bUseAlbum && m_replayGain.bHasAlbumGain) {
+            bApply = true;
+            gain_dB = m_replayGain.fAlbumGain;
+            peak = m_replayGain.fAlbumPeak;
+        } else if (m_replayGain.bHasTrackGain) {
+            bApply = true;
+            gain_dB = m_replayGain.fTrackGain;
+            peak = m_replayGain.fTrackPeak;
+        }
+    }
+
+    if (bApply) {
+        gain_dB = std::clamp(gain_dB, -60.0f, 60.0f) + s.iReplayGainPreamp;
+        if (s.bReplayGainPreventClipping && peak > 0.0f) {
+            // do not raise the tagged peak above full scale
+            gain_dB = std::min(gain_dB, float(-20.0 * log10(peak)));
+        }
+    }
+    TRACE(_T("ReplayGain: %s, %.2f dB\n"), bApply ? _T("on") : _T("off"), gain_dB);
+    pASF->SetReplayGain(bApply, gain_dB);
 }
 
 void CMainFrame::LoadArtToViews(const CString& imagePath)
@@ -22191,6 +24190,18 @@ void CMainFrame::UpdateUILanguage()
         m_pDebugShaders = std::make_unique<CDebugShadersDlg>();
         if (bWasVisible) {
             m_pDebugShaders->ShowWindow(SW_SHOWNA);
+            // Don't steal focus from main frame
+            SetActiveWindow();
+        }
+    }
+
+    // Reload the color controls dialog if need be
+    if (m_pColorControls && IsWindow(m_pColorControls->m_hWnd)) {
+        BOOL bWasVisible = m_pColorControls->IsWindowVisible();
+        VERIFY(m_pColorControls->DestroyWindow());
+        m_pColorControls = std::make_unique<CColorControlsDlg>();
+        if (bWasVisible) {
+            m_pColorControls->ShowWindow(SW_SHOWNA);
             // Don't steal focus from main frame
             SetActiveWindow();
         }
@@ -22461,14 +24472,10 @@ bool CMainFrame::GetDecoderType(CString& type) const
     return false;
 }
 
-void CMainFrame::UpdateSubtitleRenderingParameters()
+bool CMainFrame::ApplySubtitleRenderingParameters(ISubStream* pSubStream, bool bSecondary)
 {
-    if (!m_pCAP) {
-        return;
-    }
-
     const CAppSettings& s = AfxGetAppSettings();
-    if (auto pRTS = dynamic_cast<CRenderedTextSubtitle*>((ISubStream*)m_pCurrentSubInput.pSubStream)) {
+    if (auto pRTS = dynamic_cast<CRenderedTextSubtitle*>(pSubStream)) {
         bool bChangeStorageRes = false;
         bool bChangePARComp = false;
         double dPARCompensation = 1.0;
@@ -22527,17 +24534,38 @@ void CMainFrame::UpdateSubtitleRenderingParameters()
                 pRTS->SetDefaultStyle(style);
             }
             pRTS->SetOverride(s.bSubtitleOverrideDefaultStyle, s.bSubtitleOverrideAllStyles, s.subtitlesDefStyle);
-            pRTS->SetAlignment(s.fOverridePlacement, s.nHorPos, s.nVerPos);
+            if (bSecondary) {
+                // the secondary subtitle track is always anchored to the top of the frame
+                pRTS->SetAlignment(true, s.nHorPos, s.nSecondarySubVerPos, true);
+            } else {
+                pRTS->SetAlignment(s.fOverridePlacement, s.nHorPos, s.nVerPos);
+            }
             pRTS->SetUseFreeType(s.bUseFreeType);
             pRTS->SetOpenTypeLangHint(s.strOpenTypeLangHint);
             pRTS->Deinit();
         }
-        m_pCAP->Invalidate();
-    } else if (auto pVSS = dynamic_cast<CVobSubSettings*>((ISubStream*)m_pCurrentSubInput.pSubStream)) {
+        return true;
+    } else if (auto pVSS = dynamic_cast<CVobSubSettings*>(pSubStream)) {
         {
             CAutoLock cAutoLock(&m_csSubLock);
             pVSS->SetAlignment(s.fOverridePlacement, s.nHorPos, s.nVerPos);
         }
+        return true;
+    }
+    return false;
+}
+
+void CMainFrame::UpdateSubtitleRenderingParameters()
+{
+    if (!m_pCAP) {
+        return;
+    }
+
+    bool bInvalidate = ApplySubtitleRenderingParameters((ISubStream*)m_pCurrentSubInput.pSubStream, false);
+    if (m_pSecondarySubInput.pSubStream) {
+        bInvalidate |= ApplySubtitleRenderingParameters((ISubStream*)m_pSecondarySubInput.pSubStream, true);
+    }
+    if (bInvalidate) {
         m_pCAP->Invalidate();
     }
 }
@@ -23010,7 +25038,7 @@ CHdmvClipInfo::BDMVMeta CMainFrame::GetBDMVMeta()
 
 BOOL CMainFrame::AppendMenuEx(CMenu& menu, UINT nFlags, UINT nIDNewItem, CString& text)
 {
-    text.Replace(_T("&"), _T("&&"));
+    text = SanitizeMenuLabel(text);
     auto bResult = menu.AppendMenu(nFlags, nIDNewItem, text.GetString());
     if (bResult && (nFlags & MF_DEFAULT)) {
         bResult = menu.SetDefaultItem(nIDNewItem);
@@ -23164,30 +25192,40 @@ void CMainFrame::MediaTransportControlSetMedia() {
         }
 
         // Thumbnail
-        CComQIPtr<IFilterGraph> pFilterGraph = m_pGB;
-        std::vector<BYTE> internalCover;
-        if (CoverArt::FindEmbedded(pFilterGraph, internalCover)) {
-            m_media_trans_control.loadThumbnail(internalCover.data(), internalCover.size());
-        } else {
-            CPlaylistItem pli;
-            if (m_wndPlaylistBar.GetCur(pli) && !pli.m_cover.IsEmpty()) {
-                m_media_trans_control.loadThumbnail(pli.m_cover);
+#if MPC_SMTC_VIDEO_THUMBNAIL
+        if (!m_fAudioOnly) {
+            // For video, schedule capturing a video frame after playback has started,
+            // see MediaTransportControlUpdateThumbnail()
+            m_lastSMTCThumbnailTick = 0;
+            m_nextSMTCThumbnailUpdate = GetTickCount64() + 5000ULL;
+        } else
+#endif
+        {
+            CComQIPtr<IFilterGraph> pFilterGraph = m_pGB;
+            std::vector<BYTE> internalCover;
+            if (CoverArt::FindEmbedded(pFilterGraph, internalCover)) {
+                m_media_trans_control.loadThumbnail(internalCover.data(), internalCover.size());
             } else {
-                CString filename = m_wndPlaylistBar.GetCurFileName();
-                CString filename_no_ext;
-                CString filedir;
-                if (!PathUtils::IsURL(filename)) {
-                    CPath path = CPath(filename);
-                    if (path.FileExists()) {
-                        path.RemoveExtension();
-                        filename_no_ext = path.m_strPath;
-                        path.RemoveFileSpec();
-                        filedir = path.m_strPath;
-                        bool is_file_art = false;
-                        CString img = CoverArt::FindExternal(filename_no_ext, filedir, author, is_file_art);
-                        if (!img.IsEmpty()) {
-                            if (m_fAudioOnly || is_file_art) {
-                                m_media_trans_control.loadThumbnail(img);
+                CPlaylistItem pli;
+                if (m_wndPlaylistBar.GetCur(pli) && !pli.m_cover.IsEmpty()) {
+                    m_media_trans_control.loadThumbnail(pli.m_cover);
+                } else {
+                    CString filename = m_wndPlaylistBar.GetCurFileName();
+                    CString filename_no_ext;
+                    CString filedir;
+                    if (!PathUtils::IsURL(filename)) {
+                        CPath path = CPath(filename);
+                        if (path.FileExists()) {
+                            path.RemoveExtension();
+                            filename_no_ext = path.m_strPath;
+                            path.RemoveFileSpec();
+                            filedir = path.m_strPath;
+                            bool is_file_art = false;
+                            CString img = CoverArt::FindExternal(filename_no_ext, filedir, author, is_file_art);
+                            if (!img.IsEmpty()) {
+                                if (m_fAudioOnly || is_file_art) {
+                                    m_media_trans_control.loadThumbnail(img);
+                                }
                             }
                         }
                     }
@@ -23212,14 +25250,136 @@ void CMainFrame::MediaTransportControlSetMedia() {
             TRACE(_T("MediaTransControls: put_IsEnabled error %ld\n"), ret);
             return;
         }
+
+        // ISystemMediaTransportControls2: playback rate, repeat/shuffle state and timeline
+        m_media_trans_control.SetPlaybackRate(m_dSpeedRate);
+        m_media_trans_control.SetShuffleEnabled(AfxGetAppSettings().bShufflePlaylistItems);
+        MediaTransportControlUpdateAutoRepeat();
+        MediaTransportControlUpdateTimeline(true);
     }
 }
 
 void CMainFrame::MediaTransportControlUpdateState(OAFilterState state) {
-    if (m_media_trans_control.smtc_controls) {
+    if (m_media_trans_control.IsActive()) {
         if (state == State_Running)      m_media_trans_control.smtc_controls->put_PlaybackStatus(ABI::Windows::Media::MediaPlaybackStatus_Playing);
         else if (state == State_Paused)  m_media_trans_control.smtc_controls->put_PlaybackStatus(ABI::Windows::Media::MediaPlaybackStatus_Paused);
         else if (state == State_Stopped) m_media_trans_control.smtc_controls->put_PlaybackStatus(ABI::Windows::Media::MediaPlaybackStatus_Stopped);
         else                             m_media_trans_control.smtc_controls->put_PlaybackStatus(ABI::Windows::Media::MediaPlaybackStatus_Changing);
+
+        // Keep rate and timeline in sync with the new state, so that consumers
+        // that extrapolate the playback position stay accurate
+        m_media_trans_control.SetPlaybackRate(m_dSpeedRate);
+        MediaTransportControlUpdateTimeline(true);
+#if MPC_SMTC_VIDEO_THUMBNAIL
+        if (state == State_Paused) {
+            MediaTransportControlUpdateThumbnail();
+        }
+#endif
     }
+}
+
+void CMainFrame::MediaTransportControlUpdateTimeline(bool force /*= false*/) {
+    if (!m_media_trans_control.IsActive() || !m_media_trans_control.smtc_controls2) {
+        return;
+    }
+    // Note: IsActive() is a COM call, so when throttling check the tick count first
+    ULONGLONG tick = GetTickCount64();
+    if (!force && tick < m_lastSMTCTimelineUpdate + 2000ULL) {
+        return;
+    }
+    if (GetLoadState() != MLS::LOADED || IsPlaybackCaptureMode() || !m_media_trans_control.IsActive()) {
+        return;
+    }
+    m_lastSMTCTimelineUpdate = tick;
+
+    __int64 start = 0, stop = 0;
+    m_wndSeekBar.GetRange(start, stop);
+    if (stop > 0) {
+        m_media_trans_control.UpdateTimelineProperties(0, stop, m_wndSeekBar.GetPos());
+    }
+
+#if MPC_SMTC_VIDEO_THUMBNAIL
+    // Periodic thumbnail refresh, driven from the same throttled path
+    if (m_nextSMTCThumbnailUpdate && tick >= m_nextSMTCThumbnailUpdate && GetMediaState() == State_Running) {
+        MediaTransportControlUpdateThumbnail();
+    }
+#endif
+}
+
+void CMainFrame::MediaTransportControlUpdateAutoRepeat() {
+    const CAppSettings& s = AfxGetAppSettings();
+    ABI::Windows::Media::MediaPlaybackAutoRepeatMode mode = ABI::Windows::Media::MediaPlaybackAutoRepeatMode_None;
+    if (s.fLoopForever) {
+        mode = (s.eLoopMode == CAppSettings::LoopMode::FILE) ? ABI::Windows::Media::MediaPlaybackAutoRepeatMode_Track
+                                                             : ABI::Windows::Media::MediaPlaybackAutoRepeatMode_List;
+    }
+    m_media_trans_control.SetAutoRepeatMode(mode);
+}
+
+#if MPC_SMTC_VIDEO_THUMBNAIL
+void CMainFrame::MediaTransportControlUpdateThumbnail() {
+    if (m_fAudioOnly || GetLoadState() != MLS::LOADED || IsPlaybackCaptureMode() || !m_media_trans_control.IsActive()) {
+        return;
+    }
+    // Capture at most once per second, e.g. when seeking repeatedly
+    ULONGLONG tick = GetTickCount64();
+    if (m_lastSMTCThumbnailTick && tick < m_lastSMTCThumbnailTick + 1000ULL) {
+        return;
+    }
+    m_lastSMTCThumbnailTick = tick;
+    m_nextSMTCThumbnailUpdate = tick + 30000ULL;
+
+    std::vector<BYTE> thumbnail;
+    if (CaptureVideoThumbnail(thumbnail)) {
+        m_media_trans_control.loadThumbnail(thumbnail.data(), thumbnail.size());
+        if (m_media_trans_control.smtc_updater) {
+            m_media_trans_control.smtc_updater->Update();
+        }
+    }
+}
+#endif
+
+LRESULT CMainFrame::OnSmtcSeek(WPARAM wParam, LPARAM lParam) {
+    if (GetLoadState() == MLS::LOADED && !IsPlaybackCaptureMode()) {
+        SeekTo(m_media_trans_control.requested_seek_position, false);
+    }
+    return 0;
+}
+
+LRESULT CMainFrame::OnSmtcAutoRepeat(WPARAM wParam, LPARAM lParam) {
+    CAppSettings& s = AfxGetAppSettings();
+    auto mode = static_cast<ABI::Windows::Media::MediaPlaybackAutoRepeatMode>(wParam);
+    switch (mode) {
+        case ABI::Windows::Media::MediaPlaybackAutoRepeatMode_Track:
+            s.fLoopForever = true;
+            s.eLoopMode = CAppSettings::LoopMode::FILE;
+            break;
+        case ABI::Windows::Media::MediaPlaybackAutoRepeatMode_List:
+            s.fLoopForever = true;
+            s.eLoopMode = CAppSettings::LoopMode::PLAYLIST;
+            break;
+        default:
+            s.fLoopForever = false;
+            break;
+    }
+    m_nLoops = 0;
+    MediaTransportControlUpdateAutoRepeat();
+    return 0;
+}
+
+LRESULT CMainFrame::OnSmtcShuffle(WPARAM wParam, LPARAM lParam) {
+    if (AfxGetAppSettings().bShufflePlaylistItems != (wParam != 0)) {
+        OnPlaylistToggleShuffle();
+    } else {
+        m_media_trans_control.SetShuffleEnabled(wParam != 0);
+    }
+    return 0;
+}
+
+LRESULT CMainFrame::OnSmtcRate(WPARAM wParam, LPARAM lParam) {
+    double rate = m_media_trans_control.requested_playback_rate;
+    if (GetLoadState() == MLS::LOADED && rate > 0.0) {
+        SetPlayingRate(rate);
+    }
+    return 0;
 }

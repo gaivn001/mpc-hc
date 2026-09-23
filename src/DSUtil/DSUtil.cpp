@@ -1290,6 +1290,13 @@ HRESULT LoadExternalObject(LPCTSTR path, REFCLSID clsid, REFIID iid, void** ppv,
                 hr = pCF->CreateInstance(aggregate, iid, ppv);
             }
         }
+    } else {
+        DWORD lasterr = GetLastError();
+        if (lasterr == ERROR_MOD_NOT_FOUND && ::PathFileExistsW(fullpath)) {
+            // DLL missing or loading was blocked
+            return E_ACCESSDENIED;
+        }
+        return E_FAIL;
     }
 
     if (FAILED(hr) && hInst && !fFound) {
@@ -1536,58 +1543,6 @@ CStringA UTF16To8(LPCWSTR utf16)
         return str;
     }
     str.ReleaseBuffer(WideCharToMultiByte(CP_UTF8, 0, utf16, -1, str.GetBuffer(n), n + 1, nullptr, nullptr) - 1);
-    return str;
-}
-
-CStringW UTF8ToStringW(const char* S)
-{
-    CStringW str;
-    if (S == nullptr) {
-        return str;
-    }
-
-    // Don't use MultiByteToWideChar(), some characters are not well decoded
-    const unsigned char* Z = (const unsigned char*)S;
-    while (*Z) { //0 is end
-        //1 byte
-        if (*Z < 0x80) {
-            str += (wchar_t)(*Z);
-            Z++;
-        }
-        //2 bytes
-        else if ((*Z & 0xE0) == 0xC0) {
-            if ((*(Z + 1) & 0xC0) == 0x80) {
-                str += (wchar_t)((((wchar_t)(*Z & 0x1F)) << 6) | (*(Z + 1) & 0x3F));
-                Z += 2;
-            } else {
-                str.Empty();
-                return str; //Bad character
-            }
-        }
-        //3 bytes
-        else if ((*Z & 0xF0) == 0xE0) {
-            if ((*(Z + 1) & 0xC0) == 0x80 && (*(Z + 2) & 0xC0) == 0x80) {
-                str += (wchar_t)((((wchar_t)(*Z & 0x0F)) << 12) | ((*(Z + 1) & 0x3F) << 6) | (*(Z + 2) & 0x3F));
-                Z += 3;
-            } else {
-                str.Empty();
-                return str; //Bad character
-            }
-        }
-        //4 bytes
-        else if ((*Z & 0xF8) == 0xF0) {
-            if ((*(Z + 1) & 0xC0) == 0x80 && (*(Z + 2) & 0xC0) == 0x80 && (*(Z + 3) & 0xC0) == 0x80) {
-                str += (wchar_t)((((wchar_t)(*Z & 0x0F)) << 18) | ((*(Z + 1) & 0x3F) << 12) || ((*(Z + 2) & 0x3F) << 6) | (*(Z + 3) & 0x3F));
-                Z += 4;
-            } else {
-                str.Empty();
-                return str; //Bad character
-            }
-        } else {
-            str.Empty();
-            return str; //Bad character
-        }
-    }
     return str;
 }
 
@@ -2208,8 +2163,10 @@ CStringW GetShortAudioNameFromMediaType(AM_MEDIA_TYPE* pmt) {
         return L"RT29";
     } else if (pmt->subtype == MEDIASUBTYPE_MPEG_LOAS) {
         return L"LOAS";
-    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_AC4) {
+    } else if (pmt->subtype == MEDIASUBTYPE_DOLBY_AC4 || pmt->subtype == MEDIASUBTYPE_DOLBY_AC4_lc) {
         return L"AC4";
+    } else if (pmt->subtype == MEDIASUBTYPE_ALAC) {
+        return L"ALAC";
     }
 
     if (pmt->subtype == MEDIASUBTYPE_FFMPEG_AUDIO) {
@@ -2223,15 +2180,24 @@ CStringW GetShortAudioNameFromMediaType(AM_MEDIA_TYPE* pmt) {
     }
 
     if (_IsFourCC(pmt->subtype)) {
+        auto isNumberLetterDash = [](DWORD d) 
+        { 
+            return d == 0x2d || d >= 0x30 && d <= 0x39 || d >= 0x41 && d <= 0x5A || d >= 0x61 && d <= 0x7A; 
+        };
+
         CString fcc;
         DWORD a = (pmt->subtype.Data1 >> 24) & 0xFF;
         DWORD b = (pmt->subtype.Data1 >> 16) & 0xFF;
         DWORD c = (pmt->subtype.Data1 >> 8) & 0xFF;
         DWORD d = (pmt->subtype.Data1 >> 0) & 0xFF;
-        if (a != 0 || b != 0) {
-            fcc.Format(_T("%02x%02x%02x%02x"), a, b, c, d);
+        if (isNumberLetterDash(a) && isNumberLetterDash(b) && isNumberLetterDash(c) && isNumberLetterDash(d)) {
+            fcc.Format(_T("%c%c%c%c"), d, c, b, a);
         } else {
-            fcc.Format(_T("%02x%02x"), c, d);
+            if (a != 0 || b != 0) {
+                fcc.Format(_T("%02x%02x%02x%02x"), a, b, c, d);
+            } else {
+                fcc.Format(_T("%02x%02x"), c, d);
+            }
         }
         return fcc;
     }
@@ -2247,8 +2213,10 @@ bool GetVideoFormatNameFromMediaType(const GUID& guid, CString& name) {
             name = L"H264";
         } else if (name == L"VP90") {
             name = L"VP9";
-        } else if (name == L"AV01") {
+        } else if (name == L"AV01" || name == L"DAV1") {
             name = L"AV1";
+        } else if (name == L"VVC1") {
+            name = L"VVC";
         }
         return true;
     } else if (guid == MEDIASUBTYPE_MPEG1Payload || guid == MEDIASUBTYPE_MPEG1Video) {

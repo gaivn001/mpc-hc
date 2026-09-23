@@ -24,7 +24,6 @@
 #include <math.h>
 #include <MMReg.h>
 #include "AudioSwitcher.h"
-#include "Audio.h"
 #include "../../../DSUtil/DSUtil.h"
 #include "../../../DSUtil/AudioTools.h"
 
@@ -90,6 +89,8 @@ CAudioSwitcherFilter::CAudioSwitcherFilter(LPUNKNOWN lpunk, HRESULT* phr)
     , m_nMaxNormFactor(4.0)
     , m_boostFactor(1.0)
     , m_normalizeFactor(m_nMaxNormFactor)
+    , m_bReplayGain(false)
+    , m_replayGainFactor(1.0)
     , m_rtNextStart(0)
     , m_rtNextStop(1)
     , m_rtSegmentStart(0)
@@ -235,7 +236,6 @@ HRESULT CAudioSwitcherFilter::Transform(IMediaSample* pIn, IMediaSample* pOut)
     if (len < 0 || wfe->nSamplesPerSec == 0 || !wfeout) {
         return S_FALSE;
     }
-    int lenout = (UINT64)len * wfeout->nSamplesPerSec / wfe->nSamplesPerSec;
 
     REFERENCE_TIME rtStart, rtStop;
     if (SUCCEEDED(pIn->GetTime(&rtStart, &rtStop))) {
@@ -265,6 +265,13 @@ HRESULT CAudioSwitcherFilter::Transform(IMediaSample* pIn, IMediaSample* pOut)
         return __super::Transform(pIn, pOut);
     }
 
+    // len = 0 doesn't mean it's failed, return S_OK otherwise might screw the sound
+    if (len == 0) {
+        pOut->SetActualDataLength(0);
+        return S_OK;
+    }
+    int lenout = (UINT64)len * wfeout->nSamplesPerSec / wfe->nSamplesPerSec;
+
     BYTE* pDataIn = nullptr;
     BYTE* pDataOut = nullptr;
 
@@ -278,11 +285,6 @@ HRESULT CAudioSwitcherFilter::Transform(IMediaSample* pIn, IMediaSample* pOut)
 
     if (!pDataIn || !pDataOut) {
         return S_FALSE;
-    }
-    // len = 0 doesn't mean it's failed, return S_OK otherwise might screw the sound
-    if (len == 0) {
-        pOut->SetActualDataLength(0);
-        return S_OK;
     }
 
     if (m_fCustomChannelMapping && wfe->nChannels <= AS_MAX_CHANNELS) {
@@ -346,11 +348,15 @@ HRESULT CAudioSwitcherFilter::Transform(IMediaSample* pIn, IMediaSample* pOut)
         }
     }
 
-    if (m_fNormalize || m_boostFactor > 1) {
+    if (m_fNormalize || m_bReplayGain || m_boostFactor > 1) {
         size_t samples = size_t(lenout) * wfeout->nChannels;
         double sample_mul = 1.0;
+        ASSERT((wfe->wBitsPerSample == 24 ? samples * 4 : samples * wfe->wBitsPerSample / 8) <= pOut->GetSize());
 
-        if (m_fNormalize) {
+        if (m_bReplayGain) {
+            // a fixed gain from the file's tags takes the place of dynamic normalization
+            sample_mul = m_replayGainFactor;
+        } else if (m_fNormalize) {
             double sample_max = 0.0;
 
             // calculate max peak
@@ -677,6 +683,24 @@ STDMETHODIMP CAudioSwitcherFilter::SetNormalizeBoost2(bool fNormalize, UINT nMax
     m_fNormalizeRecover = fNormalizeRecover;
     m_boostFactor = 1.0 + boost / 100.0;
     if (m_fNormalize != fNormalize) {
+        m_normalizeFactor = m_nMaxNormFactor;
+    }
+    return S_OK;
+}
+
+STDMETHODIMP CAudioSwitcherFilter::GetReplayGain(bool& bEnabled, float& gain_dB)
+{
+    bEnabled = m_bReplayGain;
+    gain_dB = float(20.0 * log10(m_replayGainFactor));
+    return S_OK;
+}
+
+STDMETHODIMP CAudioSwitcherFilter::SetReplayGain(bool bEnable, float gain_dB)
+{
+    m_bReplayGain = bEnable;
+    m_replayGainFactor = bEnable ? pow(10.0, gain_dB / 20.0) : 1.0;
+    if (!bEnable) {
+        // normalization resumes from scratch
         m_normalizeFactor = m_nMaxNormFactor;
     }
     return S_OK;

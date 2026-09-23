@@ -85,6 +85,7 @@ private:
     int m_nTimeColWidth;
     void ResizeListColumn();
     void RefreshItem(POSITION pos);
+    void RemoveItemAt(int index);
 
     CPlaylistItem* GetCur();
 
@@ -110,6 +111,8 @@ private:
     void SyncSelectionToPos(POSITION pos);
     void UpdateList();
     void EnsureVisible(POSITION pos);
+    bool ListHasGeometry() const;
+    bool m_bScrollToCurrentPending = false; // a scroll was deferred while the bar had no geometry
     int FindItem(const POSITION pos) const;
     POSITION FindPos(int i);
     void RebuildPosMap();
@@ -161,7 +164,7 @@ public:
     int GetSelIdx() const;
     void SetSelIdx(int i);
     bool IsAtEnd();
-    bool GetCur(CPlaylistItem& pli, bool check_fns = false) const;
+    bool GetCur(CPlaylistItem& pli, bool check_fns = false);
     CString GetCurFileName(bool use_ydl_source = false);
     CString GetCurFileNameTitle();
     bool SetNext();
@@ -169,10 +172,12 @@ public:
     void SetFirstSelected();
     void SetFirst();
     void SetLast();
+    void EnsureCurrentVisible();
     void SetCurValid(bool fValid);
     void SetCurLabel(CString label);
     void SetCurTime(REFERENCE_TIME rt);
     void Randomize();
+    void SortByPathFrom(int startIndex);
     void UpdateLabel(CString in);
 
     void Refresh();

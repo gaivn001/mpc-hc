@@ -106,6 +106,9 @@
     <ClCompile Include="ColorButton.cpp">
       <Filter>Custom Controls</Filter>
     </ClCompile>
+    <ClCompile Include="ColorControlsDlg.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
     <ClCompile Include="DebugShadersDlg.cpp">
       <Filter>Modal Dialogs</Filter>
     </ClCompile>
@@ -137,6 +140,9 @@
       <Filter>Graph</Filter>
     </ClCompile>
     <ClCompile Include="GoToDlg.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="HistoryDlg.cpp">
       <Filter>Modal Dialogs</Filter>
     </ClCompile>
     <ClCompile Include="OpenDlg.cpp">
@@ -197,6 +203,12 @@
       <Filter>Helpers</Filter>
     </ClCompile>
     <ClCompile Include="PlayerBar.cpp">
+      <Filter>Panels</Filter>
+    </ClCompile>
+    <ClCompile Include="PlayerBarDockContext.cpp">
+      <Filter>Panels</Filter>
+    </ClCompile>
+    <ClCompile Include="DragRectWnd.cpp">
       <Filter>Panels</Filter>
     </ClCompile>
     <ClCompile Include="PlayerInfoBar.cpp">
@@ -286,7 +298,7 @@
     <ClCompile Include="PPageSubtitles.cpp">
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClCompile>
-    <ClCompile Include="PPageSync.cpp">
+    <ClCompile Include="PPageVideoRenderer.cpp">
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClCompile>
     <ClCompile Include="PPageTweaks.cpp">
@@ -296,6 +308,9 @@
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClCompile>
     <ClCompile Include="RegFilterChooserDlg.cpp">
+      <Filter>Modal Dialogs</Filter>
+    </ClCompile>
+    <ClCompile Include="RedirectWaitDlg.cpp">
       <Filter>Modal Dialogs</Filter>
     </ClCompile>
     <ClCompile Include="SaveDlg.cpp">
@@ -393,6 +408,7 @@
     <ClCompile Include="MainFrm.cpp" />
     <ClCompile Include="MainFrmControls.cpp" />
     <ClCompile Include="mplayerc.cpp" />
+    <ClCompile Include="Profile.cpp" />
     <ClCompile Include="Playlist.cpp" />
     <ClCompile Include="stdafx.cpp" />
     <ClCompile Include="UpdateChecker.cpp" />
@@ -427,6 +443,9 @@
       <Filter>Panels</Filter>
     </ClCompile>
     <ClCompile Include="DropTarget.cpp">
+      <Filter>Helpers</Filter>
+    </ClCompile>
+    <ClCompile Include="ShellDropTarget.cpp">
       <Filter>Helpers</Filter>
     </ClCompile>
     <ClCompile Include="CrashReporter.cpp">
@@ -636,6 +655,7 @@
     <ClCompile Include="CMPCThemeProgressCtrl.cpp">
       <Filter>MPCTheme</Filter>
     </ClCompile>
+    <ClCompile Include="GPUInfo.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="AppSettings.h">
@@ -652,6 +672,9 @@
     </ClInclude>
     <ClInclude Include="ColorButton.h">
       <Filter>Custom Controls</Filter>
+    </ClInclude>
+    <ClInclude Include="ColorControlsDlg.h">
+      <Filter>Modal Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="DebugShadersDlg.h">
       <Filter>Modal Dialogs</Filter>
@@ -684,6 +707,9 @@
       <Filter>Graph</Filter>
     </ClInclude>
     <ClInclude Include="GoToDlg.h">
+      <Filter>Modal Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="HistoryDlg.h">
       <Filter>Modal Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="OpenDlg.h">
@@ -750,6 +776,12 @@
       <Filter>Helpers</Filter>
     </ClInclude>
     <ClInclude Include="PlayerBar.h">
+      <Filter>Panels</Filter>
+    </ClInclude>
+    <ClInclude Include="PlayerBarDockContext.h">
+      <Filter>Panels</Filter>
+    </ClInclude>
+    <ClInclude Include="DragRectWnd.h">
       <Filter>Panels</Filter>
     </ClInclude>
     <ClInclude Include="PlayerInfoBar.h">
@@ -842,7 +874,7 @@
     <ClInclude Include="PPageSubtitles.h">
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClInclude>
-    <ClInclude Include="PPageSync.h">
+    <ClInclude Include="PPageVideoRenderer.h">
       <Filter>Property Dialogs\Player Options\Pages</Filter>
     </ClInclude>
     <ClInclude Include="PPageTweaks.h">
@@ -852,6 +884,9 @@
       <Filter>Modal Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="SaveThumbnailsDialog.h">
+      <Filter>Modal Dialogs</Filter>
+    </ClInclude>
+    <ClInclude Include="RedirectWaitDlg.h">
       <Filter>Modal Dialogs</Filter>
     </ClInclude>
     <ClInclude Include="SaveDlg.h">
@@ -961,6 +996,7 @@
     <ClInclude Include="MainFrm.h" />
     <ClInclude Include="MainFrmControls.h" />
     <ClInclude Include="mplayerc.h" />
+    <ClInclude Include="Profile.h" />
     <ClInclude Include="Playlist.h" />
     <ClInclude Include="resource.h" />
     <ClInclude Include="stdafx.h" />
@@ -999,6 +1035,9 @@
       <Filter>Panels</Filter>
     </ClInclude>
     <ClInclude Include="DropTarget.h">
+      <Filter>Helpers</Filter>
+    </ClInclude>
+    <ClInclude Include="ShellDropTarget.h">
       <Filter>Helpers</Filter>
     </ClInclude>
     <ClInclude Include="Logger.h">
@@ -1159,6 +1198,9 @@
     <ClInclude Include="MediaTransControls.h">
       <Filter>Main View</Filter>
     </ClInclude>
+    <ClInclude Include="SMTC2Compat.h">
+      <Filter>Main View</Filter>
+    </ClInclude>
     <ClInclude Include="ModelessResizableDialog.h">
       <Filter>Modal Dialogs</Filter>
     </ClInclude>
@@ -1215,6 +1257,7 @@
     <ClInclude Include="CMPCThemeProgressCtrl.h">
       <Filter>MPCTheme</Filter>
     </ClInclude>
+    <ClInclude Include="GPUInfo.h" />
   </ItemGroup>
   <ItemGroup>
     <None Include="res\ani.avi">

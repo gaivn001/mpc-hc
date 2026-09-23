@@ -52,7 +52,7 @@ END_MESSAGE_MAP()
 
 void CMPCThemeRadioOrCheck::OnPaint()
 {
-    if (AppIsThemeLoaded() && CMPCTheme::drawThemedControls) {
+    if (AppNeedsThemedControls()) {
         DWORD buttonStyle = GetWindowLongPtr(GetSafeHwnd(), GWL_STYLE);
 
         CPaintDC dc(this);
@@ -63,7 +63,9 @@ void CMPCThemeRadioOrCheck::OnPaint()
         COLORREF oldTextColor = dc.GetTextColor();
 
         bool isDisabled = !IsWindowEnabled();
-        bool isFocused = (GetFocus() == this);
+        //windows hides focus indicators until the user navigates by keyboard, and native drawing honors
+        //that ui state.  match it, or we draw a focus rect where classic/light draw none.
+        bool isFocused = (GetFocus() == this) && (::SendMessage(m_hWnd, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS) == 0;
 
         LRESULT checkState = SendMessage(BM_GETCHECK);
 
@@ -74,7 +76,7 @@ void CMPCThemeRadioOrCheck::OnPaint()
         if (0 != (buttonStyle & BS_PUSHLIKE)) {
             CFont* oFont, *font = GetFont();
             oFont = dc.SelectObject(font);
-            CMPCThemeButton::drawButtonBase(&dc, rectItem, sTitle, checkState != BST_UNCHECKED, isHover, isFocused, checkState == BST_INDETERMINATE, false, false, m_hWnd);
+            CMPCThemeButton::drawButtonBase(&dc, rectItem, sTitle, checkState != BST_UNCHECKED, isHover, isFocused, false, checkState == BST_INDETERMINATE, false, false, m_hWnd);
             dc.SelectObject(oFont);
         } else {
             CRect rectCheck;
@@ -143,22 +145,33 @@ void CMPCThemeRadioOrCheck::OnPaint()
                     rectItem.OffsetRect(0, (centerRect.Height() - rectItem.Height()) / 2);
                 }
 
+                HBRUSH hb; //same brushes OnEraseBkgnd uses; both are shared, not ours to delete
                 if (isFileDialogChild) {
-                    CMPCThemeUtil::getCtlColorFileDialog(dc.GetSafeHdc(), CTLCOLOR_BTN);
+                    hb = CMPCThemeUtil::getCtlColorFileDialog(dc.GetSafeHdc(), CTLCOLOR_BTN);
                 } else {
                     dc.SetBkColor(CMPCTheme::WindowBGColor);
+                    hb = CMPCThemeUtil::getParentDialogBGClr(this, &dc);
                 }
 
                 CRect focusRect = rectItem;
                 focusRect.InflateRect(0, 0);
-                if (buttonStyle & BS_MULTILINE) { //needed to clear old select for multi-line
-                    HBRUSH hb = CMPCThemeUtil::getParentDialogBGClr(this, &dc);
+                { //clears the previous focus rect and text: focus changes repaint us without an erase, and
+                  //transparent antialiased text drawn over itself gets brighter each time
                     CBrush cb;
                     cb.Attach(hb);
-                    dc.FrameRect(focusRect, &cb);
+                    dc.FillRect(focusRect, &cb);
                     cb.Detach();
                 }
 
+                if (isFocused) { //drawn before the text like drawButtonBase does: the halftone brush is
+                                 //opaque, so framing over the glyphs would erase the pixels it runs across
+                    dc.SetTextColor(CMPCTheme::ButtonBorderKBFocusColor); //no example of this in explorer, but white seems too harsh
+                    CBrush* dotted = dc.GetHalftoneBrush();
+                    dc.FrameRect(focusRect, dotted);
+                    DeleteObject(dotted);
+                }
+
+                int nMode = dc.SetBkMode(TRANSPARENT); //keep the text from filling over the focus rect
                 if (isDisabled) {
                     dc.SetTextColor(CMPCTheme::ButtonDisabledFGColor);
                     dc.DrawTextW(sTitle, -1, &rectItem, uFormat); // DT_NOPREFIX not needed
@@ -166,14 +179,8 @@ void CMPCThemeRadioOrCheck::OnPaint()
                     dc.SetTextColor(CMPCTheme::TextFGColor);
                     dc.DrawTextW(sTitle, -1, &rectItem, uFormat); // DT_NOPREFIX not needed
                 }
+                dc.SetBkMode(nMode);
                 dc.SelectObject(pOldFont);
-
-                if (isFocused) {
-                    dc.SetTextColor(CMPCTheme::ButtonBorderKBFocusColor); //no example of this in explorer, but white seems too harsh
-                    CBrush* dotted = dc.GetHalftoneBrush();
-                    dc.FrameRect(focusRect, dotted);
-                    DeleteObject(dotted);
-                }
 
             }
         }
@@ -241,7 +248,8 @@ void CMPCThemeRadioOrCheck::OnLButtonDown(UINT nFlags, CPoint point)
 
 void CMPCThemeRadioOrCheck::OnEnable(BOOL bEnable)
 {
-    if (AppIsThemeLoaded()) {
+    //SetRedraw(TRUE) sets WS_VISIBLE, so the redraw dance must be skipped for hidden controls
+    if (AppNeedsThemedControls() && (GetStyle() & WS_VISIBLE)) {
         SetRedraw(FALSE);
         __super::OnEnable(bEnable);
         SetRedraw(TRUE);
@@ -254,6 +262,10 @@ void CMPCThemeRadioOrCheck::OnEnable(BOOL bEnable)
 
 BOOL CMPCThemeRadioOrCheck::OnEraseBkgnd(CDC* pDC)
 {
+    if (!AppNeedsThemedControls() && !isFileDialogChild) { //must match the OnPaint condition; this class is also used as a dialog member in classic mode
+        return __super::OnEraseBkgnd(pDC);
+    }
+
     CRect r;
     GetClientRect(r);
     if (isFileDialogChild) {
@@ -267,7 +279,7 @@ BOOL CMPCThemeRadioOrCheck::OnEraseBkgnd(CDC* pDC)
 
 
 void CMPCThemeRadioOrCheck::OnUpdateUIState(UINT nAction, UINT nUIElement) {
-    if (nUIElement & UISF_HIDEACCEL) {
+    if (nUIElement & (UISF_HIDEACCEL | UISF_HIDEFOCUS)) {
         Invalidate();
     }
     return __super::OnUpdateUIState(nAction, nUIElement);

@@ -8,13 +8,14 @@
 # Michał Trzebiatowski <michtrz@gmail.com>, 2020
 # Krzysztof, 2024
 # Łukasz Janik, 2026
+# Transifex sync (Studio), 2026
 # 
 msgid ""
 msgstr ""
 "Project-Id-Version: MPC-HC\n"
-"POT-Creation-Date: 2025-04-26 17:38:13+0000\n"
-"PO-Revision-Date: 2020-01-02 07:46+0000\n"
-"Last-Translator: Łukasz Janik, 2026\n"
+"POT-Creation-Date: 2026-07-18 21:00:08+0000\n"
+"PO-Revision-Date: 2026-08-31 14:37+0000\n"
+"Last-Translator: Transifex sync (Studio)\n"
 "Language-Team: Polish (https://app.transifex.com/mpchc/teams/106126/pl/)\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
@@ -158,6 +159,10 @@ msgctxt "ID_VIEW_PRESETS_NORMAL"
 msgid "&Normal"
 msgstr "&Zwykły"
 
+msgctxt "ID_VIEW_PRESETS_CUSTOM"
+msgid "C&ustom"
+msgstr "N&iestandardowy"
+
 msgctxt "ID_VIEW_FULLSCREEN"
 msgid "F&ull Screen"
 msgstr "P&ełny ekran"
@@ -264,7 +269,7 @@ msgstr "&Włącz"
 
 msgctxt "POPUP"
 msgid "&Input Type"
-msgstr "&Format wejściowy"
+msgstr "&Typ wejścia"
 
 msgctxt "ID_VIEW_CM_INPUT_AUTO"
 msgid "&Auto-Detect"
@@ -332,15 +337,15 @@ msgstr "&Dokładna synchronizacja pionowa"
 
 msgctxt "ID_VIEW_ALTERNATIVEVSYNC"
 msgid "A&lternative VSync"
-msgstr "&Alternatywna"
+msgstr "&Alternatywna synchronizacja pionowa"
 
 msgctxt "ID_VIEW_VSYNCOFFSET_DECREASE"
 msgid "&Decrease VSync Offset"
-msgstr "&Zmniejsz przesunięcie"
+msgstr "&Zmniejsz przesunięcie synchronizacji pionowej"
 
 msgctxt "ID_VIEW_VSYNCOFFSET_INCREASE"
 msgid "&Increase VSync Offset"
-msgstr "&Zwiększ przesunięcie"
+msgstr "&Zwiększ przesunięcie synchronizacji pionowej"
 
 msgctxt "POPUP"
 msgid "&GPU Control"
@@ -358,17 +363,9 @@ msgctxt "ID_VIEW_FLUSHGPU_WAIT"
 msgid "&Wait for flushes"
 msgstr "&Czekaj na opróżnienia"
 
-msgctxt "POPUP"
-msgid "R&eset"
-msgstr "&Resetuj ustawienia"
-
 msgctxt "ID_VIEW_RESET_DEFAULT"
 msgid "Reset to &default renderer settings"
 msgstr "Resetuj ustawienia renderera do &domyślnych"
-
-msgctxt "ID_VIEW_RESET_OPTIMAL"
-msgid "Reset to &optimal renderer settings"
-msgstr "Resetuj ustawienia renderera do &optymalnych"
 
 msgctxt "POPUP"
 msgid "Video &Frame"
@@ -670,6 +667,10 @@ msgctxt "ID_FILTERS"
 msgid "&Filters"
 msgstr "&Filtry"
 
+msgctxt "ID_COLOR_CONTROLS"
+msgid "&Color controls..."
+msgstr "&Regulacja kolorów..."
+
 msgctxt "ID_SHADERS"
 msgid "S&haders"
 msgstr "&Shadery"
@@ -681,6 +682,10 @@ msgstr "&Ścieżka audio"
 msgctxt "ID_SUBTITLES"
 msgid "Su&btitle Track"
 msgstr "Ścieżka &napisów"
+
+msgctxt "ID_SUBTITLES_SECONDARY"
+msgid "Secondary Subtitle Track"
+msgstr "Druga ścieżka napisów"
 
 msgctxt "ID_VIDEO_STREAMS"
 msgid "Vide&o Track"

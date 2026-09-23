@@ -53,12 +53,18 @@
 #include "MediaTransControls.h"
 #include "FavoriteOrganizeDlg.h"
 #include "AllocatorCommon.h"
+#include <deque>
+#include <functional>
+#include <vector>
 
 class CDebugShadersDlg;
+class CColorControlsDlg;
+class CHistoryDlg;
 class CFullscreenWnd;
 struct DisplayMode;
 enum MpcCaptionState;
 class CMediaTypesDlg;
+class RarEntrySelectorDialog;
 
 interface IDSMChapterBag;
 interface IGraphBuilder2;
@@ -69,6 +75,7 @@ interface IMadVRInfo;
 interface IMadVRFrameGrabber;
 interface IMadVRSettings;
 interface IMadVRSubclassReplacement;
+interface IMPCVRSubclassReplacement;
 interface ISubClock;
 interface ISubPicAllocatorPresenter2;
 interface ISubPicAllocatorPresenter;
@@ -299,6 +306,7 @@ private:
 
     CComPtr<IMadVRSettings> m_pMVRS;
     CComPtr<IMadVRSubclassReplacement> m_pMVRSR;
+    CComPtr<IMPCVRSubclassReplacement> m_pMPCVRSR;
     CComPtr<IMadVRCommand> m_pMVRC;
     CComPtr<IMadVRInfo> m_pMVRI;
     CComPtr<IMadVRFrameGrabber> m_pMVRFG;
@@ -329,6 +337,14 @@ private:
     void UpdateDXVAStatus();
 
     void SetVolumeBoost(UINT nAudioBoost);
+    // ReplayGain values found in the tags of the currently open file
+    struct ReplayGainInfo {
+        bool bHasTrackGain = false, bHasAlbumGain = false;
+        float fTrackGain = 0.0f, fAlbumGain = 0.0f; // dB
+        float fTrackPeak = 0.0f, fAlbumPeak = 0.0f; // 0 = unknown
+    } m_replayGain;
+    static bool ParseReplayGainValue(LPCWSTR str, float& value);
+    void ApplyReplayGain();
     void SetBalance(int balance);
 	
 	// temp fonts loader
@@ -343,6 +359,16 @@ private:
     std::list<ISubStream*> m_ExternalSubstreams;
     POSITION m_posFirstExtSub;
     SubtitleInput m_pCurrentSubInput;
+    SubtitleInput m_pSecondarySubInput; // secondary subtitle track, limited to externally loaded text subtitles
+
+    // last subtitle segment copied to the clipboard by auto-copy, and the time
+    // before which there is nothing new to copy
+    int m_nLastCopiedSubSegment;
+    REFERENCE_TIME m_rtNextAutoCopySubtitle;
+    void ResetAutoCopySubtitle() {
+        m_nLastCopiedSubSegment = -1;
+        m_rtNextAutoCopySubtitle = 0;
+    }
 
     // StatusBar message text parts
     CString currentAudioLang;
@@ -352,6 +378,11 @@ private:
     CString m_statusbarVideoSize;
 
     SubtitleInput* GetSubtitleInput(int& i, bool bIsOffset = false);
+    // Secondary subtitle track helpers. The same eligibility predicate drives the
+    // menu builder and the command handler, so the handler can never select an
+    // entry the menu did not offer.
+    bool IsEligibleSecondarySubtitle(const SubtitleInput& subInput) const;
+    SubtitleInput* GetSecondarySubtitleInput(int idx);
     int UpdateSelectedAudioStreamInfo(int index, AM_MEDIA_TYPE* pmt, LCID lcid);
     bool IsValidSubtitleStream(int i);
     int GetSelectedSubtitleTrackIndex();
@@ -388,6 +419,7 @@ private:
     void SetupFiltersSubMenu();
     void SetupAudioSubMenu();
     void SetupSubtitlesSubMenu();
+    void SetupSecondarySubtitleSubMenu();
     void SetupVideoStreamsSubMenu();
     void SetupJumpToSubMenus(CMenu* parentMenu = nullptr, int iInsertPos = -1);
     void SetupFavoritesSubMenu();
@@ -405,7 +437,7 @@ private:
 
     CMPCThemeMenu m_mainPopupMenu, m_popupMenu;
     CMPCThemeMenu m_openCDsMenu;
-    CMPCThemeMenu m_filtersMenu, m_subtitlesMenu, m_audiosMenu, m_videoStreamsMenu;
+    CMPCThemeMenu m_filtersMenu, m_subtitlesMenu, m_subtitlesSecondaryMenu, m_audiosMenu, m_videoStreamsMenu;
     CMPCThemeMenu m_chaptersMenu, m_titlesMenu, m_playlistMenu, m_BDPlaylistMenu, m_channelsMenu;
     CMPCThemeMenu m_favoritesMenu;
     CMPCThemeMenu m_shadersMenu;
@@ -431,6 +463,7 @@ private:
     void AddTextPassThruFilter();
 
     int m_nLoops;
+    bool m_bKeepLoopCountOnStop = false; // set before a skip that closes the file, so OnPlayStop keeps m_nLoops
     ABRepeat abRepeat, reloadABRepeat;
     UINT m_nLastSkipDirection;
 
@@ -457,6 +490,17 @@ private:
     bool m_bRememberFilePos;
 
     ULONGLONG m_dwLastRun;
+    int m_nLastAppendSelectionIndex; // playlist index where the current batch of redirected opens started
+
+    // A command line redirected from another instance, waiting to be acted on. OnCopyData only
+    // queues it, so that handler returns immediately instead of probing the filesystem while
+    // the sending instances wait on it.
+    struct PendingCommandLine {
+        CAtlList<CString> cmdln;
+        ULONGLONG tArrived = 0;
+    };
+    std::deque<PendingCommandLine> m_pendingCommandLines;
+    bool m_bProcessingCommandLine = false;
 
     bool m_bBuffering;
 
@@ -466,8 +510,16 @@ private:
 
     bool m_bIsMPCVRExclusiveMode = false;
 
-    void SendStatusMessage(CString msg, int nTimeOut);
+    void SendStatusMessage(CString msg, int nTimeOut, bool bRevealStatusBar = false,
+                           bool bKeepVisibleOnMediaLoad = false);
     CString m_tempstatus_msg, m_closingmsg;
+    bool m_bKeepTempStatusBarVisibleOnMediaLoad = false;
+
+    int m_lastApiVolume = -1;
+    int m_lastApiMute = -1;
+    int m_hostIntApiVersion = 0; // >0 once the connected host says MPCINT_HELLO (integer channel)
+    int m_lastProcessedVolume = -1;
+    int m_lastProcessedMute = -1;
 
     REFERENCE_TIME m_rtDurationOverride;
 
@@ -480,7 +532,11 @@ private:
     HRESULT GetOriginalFrame(std::vector<BYTE>& dib, CString& errmsg);
     HRESULT RenderCurrentSubtitles(BYTE* pData);
     bool GetDIB(BYTE** ppData, long& size, bool fSilent = false);
+    BYTE* ConvertDIBTo24bppRGB(BYTE* pData, long size, int& outWidth, int& outHeight, int& outPitch);
     void SaveDIB(LPCTSTR fn, BYTE* pData, long size);
+#if MPC_SMTC_VIDEO_THUMBNAIL
+    bool CaptureVideoThumbnail(std::vector<BYTE>& thumbnail);
+#endif
     CString MakeSnapshotFileName(BOOL thumbnails);
     BOOL IsRendererCompatibleWithSaveImage();
     void SaveImage(LPCTSTR fn, bool displayed, bool includeSubtitles);
@@ -501,6 +557,42 @@ private:
 
     volatile MLS m_eMediaLoadState;
     OAFilterState m_CachedFilterState;
+
+    volatile LONG m_ActiveGraphNotifyEvCode = 0;
+    volatile bool m_OnClose_called = false;
+    volatile bool m_OnClose_queued = false;
+
+    // OnTimer, OnGraphNotify, OpenMedia, CloseMedia, OnClose and the MediaControl*
+    // functions hold graph interfaces across a possible nested message pump (a
+    // dialog raised inside them, or quartz pumping inside an IMediaControl call).
+    // Each holds one of these; while the depth is nonzero, OpenMedia, CloseMedia,
+    // OnClose and the handlers that close before they open are recorded below and
+    // run from the top-level pump once the outermost holder has returned, instead
+    // of underneath it. See DeferIfNested and OnRunDeferredActions.
+    class CDeferredActionScope {
+        CMainFrame& m_frame;
+    public:
+        explicit CDeferredActionScope(CMainFrame& frame);
+        ~CDeferredActionScope();
+    };
+    int m_nDeferredActionDepth = 0;
+    // requests recorded while a holder is on the stack, run in arrival order by
+    // OnRunDeferredActions. A recorded OnClose discards them and exits instead.
+    // Only the last Open or Close entry still matters when they run: an open
+    // closes first, and a close after an open makes that open pointless. Other
+    // entries (appends to the playlist) always run, or their items would be lost
+    enum class DeferredActionType { Close, Open, Other };
+    struct DeferredAction {
+        DeferredActionType type;
+        std::function<void()> run;
+    };
+    std::vector<DeferredAction> m_deferredActions;
+    bool m_bDeferredOnClose = false;
+    bool DeferIfNested(DeferredActionType type, std::function<void()> action);
+    // bodies of OpenMedia and CloseMedia; the public wrappers record the request
+    // while a holder is on the stack, these always run
+    void OpenMediaInternal(CAutoPtr<OpenMediaData> pOMD);
+    void CloseMediaInternal(bool bNextIsQueued = false, bool bPendingFileDelete = false);
 
     bool m_bSettingUpMenus;
     volatile bool m_bOpenMediaActive;
@@ -527,7 +619,7 @@ public:
     }
     void SetPlaybackMode(int iNewStatus);
     bool IsMuted() {
-        return m_wndToolBar.GetVolume() == -10000;
+        return m_wndToolBar.IsMuted();
     }
     int GetVolume() {
         return m_wndToolBar.m_volctrl.GetPos();
@@ -592,6 +684,7 @@ protected:
     int m_iDefRotation;
 
     void ForceCloseProcess();
+    void ThrowAndForceClose();
 
     // Operations
     bool OpenMediaPrivate(CAutoPtr<OpenMediaData> pOMD);
@@ -602,6 +695,7 @@ protected:
 
     CCritSec lockModalDialog;
     CMediaTypesDlg* mediaTypesErrorDlg;
+    RarEntrySelectorDialog* rarEntrySelectorDlg;
     void ShowMediaTypesDialog();
 
     void OpenCreateGraphObject(OpenMediaData* pOMD);
@@ -661,6 +755,7 @@ public:
     void OpenMedia(CAutoPtr<OpenMediaData> pOMD);
     void PlayFavoriteFile(const CString& fav);
     void PlayFavoriteDVD(CString fav);
+    void OpenRecentFileEntry(RecentFileEntry& r);
     FileFavorite ParseFavoriteFile(const CString& fav, CAtlList<CString>& args, REFERENCE_TIME* prtStart = nullptr);
     bool ResetDevice();
     bool DisplayChange();
@@ -669,6 +764,15 @@ public:
     void StartTunerScan(CAutoPtr<TunerScanData> pTSD);
     void StopTunerScan();
     HRESULT SetChannel(int nChannel);
+
+    // Headless tuner scan, driven by /dvbscan rather than CTunerScanDlg.
+    // DoTunerScan reports through window messages, so this listens for them
+    // instead of the dialog and writes the result out. The scan engine itself
+    // is unchanged and unaware of which listener it is talking to.
+    bool m_bHeadlessDVBScan = false;
+    std::vector<CBDAChannel> m_headlessDVBScanChannels;
+    void StartHeadlessDVBScan();
+    void FinishHeadlessDVBScan();
 
     void AddCurDevToPlaylist();
 
@@ -715,11 +819,14 @@ public:
     bool LoadSubtitle(CYoutubeDLInstance::YDLSubInfo& sub);
     bool SetSubtitle(int i, bool bIsOffset = false, bool bDisplayMessage = false);
     void SetSubtitle(const SubtitleInput& subInput, bool skip_lcid = false);
+    void SetSecondarySubtitle(const SubtitleInput& subInput);
+    CComPtr<ISubPicProvider> GetSubtitleSubPicProvider();
     void UpdateSubtitleColorInfo();
     void ToggleSubtitleOnOff(bool bDisplayMessage = false);
     void ReplaceSubtitle(const ISubStream* pSubStreamOld, ISubStream* pSubStreamNew);
     void InvalidateSubtitle(DWORD_PTR nSubtitleId = DWORD_PTR_MAX, REFERENCE_TIME rtInvalidate = -1);
     void ReloadSubtitle();
+    bool ApplySubtitleRenderingParameters(ISubStream* pSubStream, bool bSecondary);
     void UpdateSubtitleRenderingParameters();
     HRESULT InsertTextPassThruFilter(IBaseFilter* pBF, IPin* pPin, IPin* pPinto);
 
@@ -754,7 +861,7 @@ public:
 
     void DoAfterPlaybackEvent();
     bool SearchInDir(bool bDirForward, bool bLoop = false);
-    bool WildcardFileSearch(CString searchstr, std::set<CString, CStringUtils::LogicalLess>& results, bool recurse_dirs);
+    bool WildcardFileSearch(CString searchstr, std::set<CString, CStringUtils::LogicalLess>& results, bool recurse_dirs, std::map<CString, ULONGLONG>* creationTimes = nullptr);
     CString lastOpenFile;
     bool CanSkipFromClosedFile();
 
@@ -843,6 +950,8 @@ protected:  // control bar embedded members
     CEditListEditor m_wndEditListEditor;
 
     std::unique_ptr<CDebugShadersDlg> m_pDebugShaders;
+    std::unique_ptr<CColorControlsDlg> m_pColorControls;
+    std::unique_ptr<CHistoryDlg> m_pHistoryDlg;
 
     LPCTSTR GetRecentFile() const;
 
@@ -924,6 +1033,12 @@ public:
 
     afx_msg LRESULT OnFilePostOpenmedia(WPARAM wParam, LPARAM lparam);
     afx_msg LRESULT OnOpenMediaFailed(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnRunDeferredActions(WPARAM wParam, LPARAM lParam);
+
+    // Only reached in headless scan mode: with the dialog running these go to
+    // it instead, because DoTunerScan sends to the HWND it was handed.
+    afx_msg LRESULT OnHeadlessScanNewChannel(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnHeadlessScanEnd(WPARAM wParam, LPARAM lParam);
     void OnFilePostClosemedia(bool bNextIsQueued = false);
 
     afx_msg void OnBossKey();
@@ -936,6 +1051,7 @@ public:
     afx_msg void OnStreamAudio(UINT nID);
     afx_msg void OnStreamSub(UINT nID);
     afx_msg void OnStreamSubOnOff();
+    afx_msg void OnSubtitlesAutoCopy();
     afx_msg void OnAudioShiftOnOff();
     afx_msg void OnDvdAngle(UINT nID);
     afx_msg void OnDvdAudio(UINT nID);
@@ -954,6 +1070,8 @@ public:
     afx_msg void OnFileOpenmedia();
     afx_msg void OnUpdateFileOpen(CCmdUI* pCmdUI);
     afx_msg BOOL OnCopyData(CWnd* pWnd, COPYDATASTRUCT* pCopyDataStruct);
+    afx_msg LRESULT OnCommandLineReceived(WPARAM wParam, LPARAM lParam);
+    void ProcessCommandLine(CAtlList<CString>& cmdln, ULONGLONG tArrived);
     afx_msg void OnFileOpendvd();
     afx_msg void OnFileOpendevice();
     afx_msg void OnFileOpenOpticalDisk(UINT nID);
@@ -1009,12 +1127,16 @@ public:
     afx_msg void OnUpdateViewCapture(CCmdUI* pCmdUI);
     afx_msg void OnViewDebugShaders();
     afx_msg void OnUpdateViewDebugShaders(CCmdUI* pCmdUI);
+    afx_msg void OnViewColorControls();
+    afx_msg void OnUpdateViewColorControls(CCmdUI* pCmdUI);
     afx_msg void OnViewMinimal();
     afx_msg void OnUpdateViewMinimal(CCmdUI* pCmdUI);
     afx_msg void OnViewCompact();
     afx_msg void OnUpdateViewCompact(CCmdUI* pCmdUI);
     afx_msg void OnViewNormal();
     afx_msg void OnUpdateViewNormal(CCmdUI* pCmdUI);
+    afx_msg void OnViewCustom();
+    afx_msg void OnUpdateViewCustom(CCmdUI* pCmdUI);
     afx_msg void OnViewFullscreen();
     afx_msg void OnViewFullscreenSecondary();
     afx_msg void OnUpdateViewFullscreen(CCmdUI* pCmdUI);
@@ -1104,7 +1226,6 @@ public:
     afx_msg void OnViewDisableDesktopComposition();
     afx_msg void OnViewAlternativeVSync();
     afx_msg void OnViewResetDefault();
-    afx_msg void OnViewResetOptimal();
 
     afx_msg void OnViewFullscreenGUISupport();
     afx_msg void OnViewHighColorResolution();
@@ -1160,6 +1281,8 @@ public:
     afx_msg void OnSubtitlesDefaultStyle();
     afx_msg void OnSubtitlesOverrideStyles();
     afx_msg void OnPlaySubtitles(UINT nID);
+    afx_msg void OnPlaySecondarySubtitle(UINT nID);
+    afx_msg void OnSecondarySubtitleLoad();
     afx_msg void OnPlayVideoStreams(UINT nID);
     afx_msg void OnPlayFiltersStreams(UINT nID);
     afx_msg void OnPlayVolume(UINT nID);
@@ -1208,6 +1331,7 @@ public:
     afx_msg void OnUpdateRecentFileClear(CCmdUI* pCmdUI);
     afx_msg void OnRecentFile(UINT nID);
     afx_msg void OnUpdateRecentFile(CCmdUI* pCmdUI);
+    afx_msg void OnShowHistory();
 
     afx_msg void OnHelpHomepage();
     afx_msg void OnHelpCheckForUpdate();
@@ -1232,6 +1356,7 @@ public:
     void ReleasePreviewGraph();
     HRESULT PreviewWindowHide();
     HRESULT PreviewWindowShow(REFERENCE_TIME rtCur2);
+    void SyncPreviewEdition();
     HRESULT HandleMultipleEntryRar(CStringW fn, int* pEntryIndex = nullptr);
     bool TrySkipWithinRar(bool forward);
     bool CanPreviewUse();
@@ -1248,6 +1373,7 @@ public:
 
     void        SetLoadState(MLS eState);
     MLS         GetLoadState() const;
+    void        QueueCommandLine(const CAtlList<CString>& cmdln);
     bool        IsStateLoaded();
     bool        IsStateLoadedOrLoading();
     bool        IsStateClosed();
@@ -1270,8 +1396,12 @@ public:
     void        ResetSubtitlePosAndSize(bool repaint = false);
 
     // MPC API functions
-    void        ProcessAPICommand(COPYDATASTRUCT* pCDS);
+    void        ProcessAPICommand(HWND hSender, COPYDATASTRUCT* pCDS);
     void        SendAPICommand(MPCAPI_COMMAND nCommand, LPCWSTR fmt, ...);
+    bool        SendAPIStringTo(HWND hTarget, MPCAPI_COMMAND nCommand, const CStringW& payload);
+    void        PostApiInt(HWND hTarget, WORD command, int value);
+    void        SendApiNotify(MPCAPI_COMMAND cmd, int value); // integer channel if host supports it, else WM_COPYDATA
+    afx_msg LRESULT OnApiIntMessage(WPARAM wParam, LPARAM lParam);
     void        SendNowPlayingToApi(bool sendtrackinfo = true);
     void        SendSubtitleTracksToApi();
     void        SendAudioTracksToApi();
@@ -1279,6 +1409,8 @@ public:
     afx_msg void OnFileOpendirectory();
 
     void        SendCurrentPositionToApi(bool fNotifySeek = false);
+    void        SendCurrentVolumeToApi(bool force = false);
+    void        SendCurrentMuteToApi(bool force = false);
     void        ShowOSDCustomMessageApi(const MPC_OSDDATA* osdData);
     void        JumpOfNSeconds(int seconds);
 
@@ -1305,6 +1437,7 @@ protected:
     afx_msg void OnMeasureItem(int nIDCtl, LPMEASUREITEMSTRUCT lpMeasureItemStruct);
     // GDI+
     virtual LRESULT WindowProc(UINT message, WPARAM wParam, LPARAM lParam);
+    bool ForwardMessageToRenderer(HWND hWnd, UINT message, WPARAM& wParam, LPARAM& lParam, LRESULT& ret);
     void WTSRegisterSessionNotification();
     void WTSUnRegisterSessionNotification();
 
@@ -1365,6 +1498,7 @@ protected:
     static BOOL AppendMenuEx(CMenu& menu, UINT nFlags, UINT nIDNewItem, CString& text);
 
     void SubtitlesSave(const TCHAR* directory = nullptr, bool silent = false);
+    REFERENCE_TIME CopyCurrentSubtitleToClipboard(REFERENCE_TIME rtNow);
 
     void OnSizingFixWndToVideo(UINT nSide, LPRECT lpRect, bool bCtrl = false);
     void OnSizingSnapToScreen(UINT nSide, LPRECT lpRect, bool bCtrl = false);
@@ -1385,6 +1519,20 @@ public:
     };
 
     void UpdateControlState(UpdateControlTarget target);
+
+    UINT GetNormalPresetCS() const;
+    void ApplyTimeOnSeekBarChange();
+    void ApplyCustomPresetChange();
+    void ApplyStartupPreset();
+    int m_nActiveViewPreset = 0; // command id of the last-applied view preset, 0 = none (#3256)
+
+    // Reveal the status bar for a message when a preset hides it; stays until next media load (issue #3256).
+    bool m_bStatusBarForcedForMessage = false;
+    bool IsStatusBarForcedForMessage() const { return m_bStatusBarForcedForMessage; }
+    void ShowStatusBarForMessage();
+    void RestoreStatusBarMessageHold();
+    void SetClosingError(const CString& msg); // set the closing message and reveal the status bar (errors)
+    void SetClosingError(UINT nIDmsg);
 
     void ReloadMenus();
 
@@ -1416,6 +1564,20 @@ public:
 
     void MediaTransportControlSetMedia();
     void MediaTransportControlUpdateState(OAFilterState state);
+    void MediaTransportControlUpdateTimeline(bool force = false);
+    void MediaTransportControlUpdateAutoRepeat();
+#if MPC_SMTC_VIDEO_THUMBNAIL
+    void MediaTransportControlUpdateThumbnail();
+#endif
+    afx_msg LRESULT OnSmtcSeek(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnSmtcAutoRepeat(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnSmtcShuffle(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnSmtcRate(WPARAM wParam, LPARAM lParam);
+    ULONGLONG m_lastSMTCTimelineUpdate = 0;
+#if MPC_SMTC_VIDEO_THUMBNAIL
+    ULONGLONG m_nextSMTCThumbnailUpdate = 0;
+    ULONGLONG m_lastSMTCThumbnailTick = 0;
+#endif
 
     enum themableDialogTypes {
         None,

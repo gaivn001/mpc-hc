@@ -115,6 +115,15 @@ BOOL CPPageAccelTbl::PreTranslateMessage(MSG* pMsg)
         return TRUE;
     }
 
+    if (pMsg->message == WM_KEYDOWN && (pMsg->wParam == VK_SPACE || pMsg->wParam == VK_RETURN) && pMsg->hwnd == m_list.m_hWnd
+            && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_MENU) >= 0 && GetKeyState(VK_SHIFT) >= 0) {
+        int nItem = m_list.GetNextItem(-1, LVNI_FOCUSED);
+        if (nItem >= 0) {
+            m_list.BeginInPlaceEdit(nItem, COL_KEY);
+            return TRUE;
+        }
+    }
+
     return __super::PreTranslateMessage(pMsg);
 }
 
@@ -961,6 +970,8 @@ BOOL CPPageAccelTbl::OnInitDialog()
     m_list.SetColumnWidth(COL_KEY, LVSCW_AUTOSIZE);
     m_list.SetColumnWidth(COL_ID, LVSCW_AUTOSIZE_USEHEADER);
 
+    m_list.SetWindowPos(GetDlgItem(IDC_EDIT3), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+
     // subclass the keylist control
     OldControlProc = (WNDPROC)SetWindowLongPtr(m_list.m_hWnd, GWLP_WNDPROC, (LONG_PTR)ControlProc);
 
@@ -1094,14 +1105,14 @@ void CPPageAccelTbl::GetCustomTextColors(INT_PTR nItem, int iSubItem, COLORREF& 
         || iSubItem == COL_KEY && (dup & DUP_KEY)
         || iSubItem == COL_APPCMD && (dup & DUP_APPCMD)
         || iSubItem == COL_RMCMD && (dup & DUP_RMCMD)) {
-        if (AppIsThemeLoaded()) {
+        if (AppNeedsThemedControls()) {
             clrTextBk = CMPCTheme::ListCtrlErrorColor;
             overrideSelectedBG = true;
         } else {
             clrTextBk = RGB(255, 130, 120);
         }
     } else {
-        if (AppIsThemeLoaded()) {
+        if (AppNeedsThemedControls()) {
             clrTextBk = CMPCTheme::ContentBGColor;
         } else {
             clrTextBk = GetSysColor(COLOR_WINDOW);
@@ -1115,7 +1126,7 @@ void CPPageAccelTbl::GetCustomGridColors(int nItem, COLORREF& horzGridColor, COL
 }
 
 void CPPageAccelTbl::OnCustomdrawList(NMHDR* pNMHDR, LRESULT* pResult) {
-    //this custom draw is used only in classic mode
+    //this custom draw is used in classic and light modes; dark draws via CMPCThemePlayerListCtrl
     *pResult = CDRF_DODEFAULT;
     if (!AppNeedsThemedControls()) {
         NMLVCUSTOMDRAW* pLVCD = reinterpret_cast<NMLVCUSTOMDRAW*>(pNMHDR);
@@ -1383,20 +1394,14 @@ HBRUSH CPPageAccelTbl::OnCtlColor(CDC* pDC, CWnd* pWnd, UINT nCtlColor)
 {
     HBRUSH hbr = __super::OnCtlColor(pDC, pWnd, nCtlColor);
 
-    const CAppSettings& s = AfxGetAppSettings();
-    if (AppIsThemeLoaded()) {
-        return hbr; //should have already been handled inside themed ctlcolor
-    }
-    int status = -1;
-
     if (*pWnd == m_WinLircEdit) {
-        status = s.WinLircClient.GetStatus();
-    }
-
-    if (status == 0 || status == 2 && (m_counter & 1)) {
-        pDC->SetTextColor(0x0000ff);
-    } else if (status == 1) {
-        pDC->SetTextColor(0x008000);
+        //must be applied after the base handler, which sets the default text color for every control on the page
+        int status = AfxGetAppSettings().WinLircClient.GetStatus();
+        if (status == 0 || (status == 2 && (m_counter & 1))) {
+            pDC->SetTextColor(RGB(255, 0, 0));
+        } else if (status == 1) {
+            pDC->SetTextColor(RGB(0, 128, 0));
+        }
     }
 
     return hbr;

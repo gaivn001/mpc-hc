@@ -72,7 +72,11 @@ bool CVolumeCtrl::Create(CWnd* pParentWnd)
 void CVolumeCtrl::SetPosInternal(int pos)
 {
     SetPos(pos);
-    GetParent()->PostMessage(WM_HSCROLL, MAKEWPARAM(static_cast<WORD>(pos), SB_THUMBPOSITION), reinterpret_cast<LPARAM>(m_hWnd)); // this will be reflected back on us
+    const int currentPos = GetPos();
+    // Post even when the clamped position is unchanged (e.g. Volume Up at 100):
+    // the frame handler owes the user OSD feedback on every press and dedups the
+    // renderer/API work itself.
+    GetParent()->PostMessage(WM_HSCROLL, MAKEWPARAM(static_cast<WORD>(currentPos), SB_THUMBPOSITION), reinterpret_cast<LPARAM>(m_hWnd)); // this will be reflected back on us
     POINT p;
     ::GetCursorPos(&p);
     ScreenToClient(&p);
@@ -124,6 +128,43 @@ void CVolumeCtrl::getCustomChannelRect(LPRECT rc)
 
         CopyRect(rc, CRect(channelRect.left, thumbRect.top + 2, channelRect.right - 2, thumbRect.bottom - 2));
     }
+}
+
+void CVolumeCtrl::drawPercentage(CDC& dc, const CStringW& str, const CRect& rc)
+{
+    const UINT format = DT_CENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX;
+
+    // DT_VCENTER centres the line box, which is ascent + descent. The readout is only
+    // digits and '%', none of which descend, so the descent below the baseline is dead
+    // space while the font's internal leading pads the top, and the glyphs sit low in
+    // the channel by (ascent - capHeight - descent) / 2. Centre the glyph ink instead,
+    // measured from the font itself so it holds at every DPI and toolbar size.
+    static const MAT2 identity = { { 0, 1 }, { 0, 0 }, { 0, 0 }, { 0, 1 } };
+    TEXTMETRIC tm;
+    int aboveBaseline = 0, belowBaseline = 0;
+    if (dc.GetTextMetrics(&tm)) {
+        for (int i = 0; i < str.GetLength(); i++) {
+            GLYPHMETRICS gm;
+            if (GDI_ERROR != ::GetGlyphOutlineW(dc.GetSafeHdc(), str[i], GGO_METRICS, &gm, 0, nullptr, &identity)) {
+                aboveBaseline = std::max<int>(aboveBaseline, gm.gmptGlyphOrigin.y);
+                belowBaseline = std::max<int>(belowBaseline, (int)gm.gmBlackBoxY - gm.gmptGlyphOrigin.y);
+            }
+        }
+    }
+
+    CRect textRect(rc);
+    const int inkHeight = aboveBaseline + belowBaseline;
+    if (inkHeight <= 0 || inkHeight > rc.Height()) {
+        // bitmap font, or the glyphs do not fit anyway: nothing better than DT_VCENTER
+        dc.DrawTextW(str, textRect, format | DT_VCENTER);
+        return;
+    }
+
+    // equal space above and below the ink; any odd leftover pixel goes below, which
+    // reads better than the other way round
+    textRect.top = rc.top + (rc.Height() - inkHeight) / 2 + aboveBaseline - tm.tmAscent;
+    textRect.bottom = textRect.top + tm.tmHeight;
+    dc.DrawTextW(str, textRect, format | DT_TOP);
 }
 
 void CVolumeCtrl::OnNMCustomdraw(NMHDR* pNMHDR, LRESULT* pResult)
@@ -292,6 +333,9 @@ void CVolumeCtrl::HScroll(UINT nSBCode, UINT nPos)
 
     CFrameWnd* pFrame = GetParentFrame();
     if (pFrame && pFrame != GetParent()) {
+        // Always forward so the frame shows the volume OSD on every press, including when
+        // the value is clamped and unchanged (e.g. Volume Up at 100); the frame dedups the
+        // renderer/LCD/API work itself. Only the text redraw is conditioned on a change.
         pFrame->PostMessage(WM_HSCROLL, MAKEWPARAM(static_cast<WORD>(nPos), static_cast<WORD>(nSBCode)), reinterpret_cast<LPARAM>(m_hWnd));
         if (s.nVolume != oldVolume) {
             CRect r;
@@ -481,7 +525,7 @@ void CVolumeCtrl::OnPaint() {
             int oldMode = dcMem.SetBkMode(TRANSPARENT);
             CStringW str;
             str.Format(IDS_VOLUME, GetPos());
-            dcMem.DrawTextW(str, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            drawPercentage(dcMem, str, r);
             dcMem.SelectObject(oldFont);
             dcMem.SetBkMode(oldMode);
         }
