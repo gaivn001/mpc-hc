@@ -238,7 +238,7 @@ bool LoadResource(UINT resid, CStringA& str, LPCTSTR restype)
     return true;
 }
 
-static bool FindRedir(const CUrl& src,const CString& body, CAtlList<CString>& urls, const std::vector<std::wregex>& res)
+static bool FindRedir(const CUrl& src,const CString& body, std::list<CString>& urls, const std::vector<std::wregex>& res)
 {
     bool bDetectHLS = false;
     for (const auto re : res) {
@@ -260,7 +260,7 @@ static bool FindRedir(const CUrl& src,const CString& body, CAtlList<CString>& ur
                     && (url.Find(_T("EXT-X-STREAM-INF:")) != -1
                         || url.Find(_T("EXT-X-TARGETDURATION:")) != -1
                         || url.Find(_T("EXT-X-MEDIA-SEQUENCE:")) != -1)) {
-                urls.RemoveAll();
+                urls.clear();
                 break;
             }
 
@@ -269,19 +269,19 @@ static bool FindRedir(const CUrl& src,const CString& body, CAtlList<CString>& ur
             if (_tcsicmp(src.GetSchemeName(), dst.GetSchemeName())
                     || _tcsicmp(src.GetHostName(), dst.GetHostName())
                     || _tcsicmp(src.GetUrlPath(), dst.GetUrlPath())) {
-                urls.AddTail(url);
+                urls.push_back(url);
             } else {
                 // recursive
-                urls.RemoveAll();
+                urls.clear();
                 break;
             }
         }
     }
 
-    return !urls.IsEmpty();
+    return !urls.empty();
 }
 
-static bool FindRedir(const CString& fn, CAtlList<CString>& fns, const std::vector<std::wregex>& res)
+static bool FindRedir(const CString& fn, std::list<CString>& fns, const std::vector<std::wregex>& res)
 {
     CString body;
 
@@ -310,7 +310,7 @@ static bool FindRedir(const CString& fn, CAtlList<CString>& fns, const std::vect
             }
 
             if (fn2.Find(_T(":")) < 0 && fn2.Find(_T("\\\\")) != 0 && fn2.Find(_T("//")) != 0) {
-                CPath p;
+                CLongPath p;
                 p.Combine(dir, fn2);
                 fn2 = (LPCTSTR)p;
             }
@@ -319,15 +319,15 @@ static bool FindRedir(const CString& fn, CAtlList<CString>& fns, const std::vect
                 continue;
             }
 
-            fns.AddTail(fn2);
+            fns.push_back(fn2);
         }
     }
 
-    return !fns.IsEmpty();
+    return !fns.empty();
 }
 
 
-CString GetContentType(CString fn, CAtlList<CString>* redir)
+CString GetContentType(CString fn, std::list<CString>* redir)
 {
     fn.Trim();
     if (fn.IsEmpty()) {
@@ -353,7 +353,7 @@ CString GetContentType(CString fn, CAtlList<CString>* redir)
         }
         if (_tcsicmp(url.GetSchemeName(), _T("http")) == 0 || _tcsicmp(url.GetSchemeName(), _T("https")) == 0) {
             ishttp = true;
-            if (AfxGetMainFrame()->CanSendToYoutubeDL(fn)) {
+            if (AfxGetMainFrame()->m_cmdline.CanSendToYoutubeDL(fn)) {
                 return "ytdl";
             }
         } else {
@@ -361,7 +361,7 @@ CString GetContentType(CString fn, CAtlList<CString>* redir)
         }
     }
 
-    CString ext = CPath(fn).GetExtension().MakeLower();
+    CString ext = CLongPath(fn).GetExtension().MakeLower();
     int p = ext.FindOneOf(_T("?#"));
     if (p > 0) {
         ext = ext.Left(p);
@@ -656,6 +656,7 @@ CMPlayerCApp::CMPlayerCApp()
     , m_bDelayingIdle(false)
     , m_fClosingState(false)
     , m_bThemeLoaded(false)
+    , m_bNativeMenus(false)
 {
     m_strVersion = FileVersionInfo::GetFileVersionStr(PathUtils::GetProgramPath(true));
 
@@ -686,9 +687,72 @@ CMPlayerCApp::~CMPlayerCApp()
     while (WAIT_IO_COMPLETION == SleepEx(0, TRUE));
 }
 
+bool CMPlayerCApp::IsHeadlessCmdLine() const
+{
+    return m_bHeadlessCmdLine;
+}
+
+void CMPlayerCApp::ReportCmdLineError(LPCTSTR msg)
+{
+    m_nExitCode = 1;
+
+    // The player is a GUI subsystem process, so there is no console of its own.
+    // Either the caller redirected stderr, or the console the caller is using
+    // has to be borrowed; if it is neither, the exit code is all we can give.
+    static const HANDLE hStdErr = [] {
+        HANDLE h = ::GetStdHandle(STD_ERROR_HANDLE);
+        if (h == nullptr || h == INVALID_HANDLE_VALUE) {
+            if (::AttachConsole(ATTACH_PARENT_PROCESS)) {
+                h = ::GetStdHandle(STD_ERROR_HANDLE);
+            }
+        }
+        return h ? h : INVALID_HANDLE_VALUE;
+    }();
+
+    if (hStdErr == INVALID_HANDLE_VALUE) {
+        return;
+    }
+
+    CStringW line;
+    line.Format(L"MPC-HC: %s\r\n", msg);
+
+    DWORD dwMode, dwWritten;
+    if (::GetConsoleMode(hStdErr, &dwMode)) {
+        ::WriteConsoleW(hStdErr, line.GetString(), line.GetLength(), &dwWritten, nullptr);
+    } else {
+        // Redirected to a file or a pipe, where the console functions do not apply.
+        int len = WideCharToMultiByte(CP_UTF8, 0, line, line.GetLength(), nullptr, 0, nullptr, nullptr);
+        if (len > 0) {
+            CStringA utf8;
+            WideCharToMultiByte(CP_UTF8, 0, line, line.GetLength(), utf8.GetBufferSetLength(len), len, nullptr, nullptr);
+            utf8.ReleaseBuffer(len);
+            ::WriteFile(hStdErr, utf8.GetString(), len, &dwWritten, nullptr);
+        }
+    }
+}
+
 int CMPlayerCApp::DoMessageBox(LPCTSTR lpszPrompt, UINT nType,
                                UINT nIDPrompt)
 {
+    if (IsHeadlessCmdLine()) {
+        // Nothing can dismiss it, and the message box is synchronous, so showing
+        // one hangs the run for good. Answer as if it had been cancelled, which
+        // agrees to nothing on the absent user's behalf.
+        ReportCmdLineError(lpszPrompt);
+        switch (nType & MB_TYPEMASK) {
+            case MB_OKCANCEL:
+            case MB_YESNOCANCEL:
+            case MB_RETRYCANCEL:
+                return IDCANCEL;
+            case MB_YESNO:
+                return IDNO;
+            case MB_ABORTRETRYIGNORE:
+                return IDABORT;
+            default:
+                return IDOK;
+        }
+    }
+
     if (AppNeedsThemedControls()) {
         CWnd* pParentWnd = CWnd::GetActiveWindow();
         if (pParentWnd == NULL) {
@@ -1021,7 +1085,7 @@ CStringW CMPlayerCApp::ResolveHistoryIniPath()
     if (!GetAppDataPath(appDataDir)) {
         return programPath;
     }
-    CPath historyFileName(programPath);
+    CLongPath historyFileName(programPath);
     historyFileName.StripPath(); // filename incl. extension (PathUtils::FileName drops the extension)
     const CStringW appDataPath = PathUtils::CombinePaths(appDataDir, historyFileName);
 
@@ -1091,7 +1155,7 @@ bool CMPlayerCApp::GetAppDataPath(CString& path)
     if (FAILED(hr)) {
         return false;
     }
-    CPath p;
+    CLongPath p;
     p.Combine(path, _T("MPC-HC"));
     path = (LPCTSTR)p;
 
@@ -1103,7 +1167,7 @@ bool CMPlayerCApp::ChangeSettingsLocation(bool useIni)
     bool success;
 
     // Load favorites so that they can be correctly saved to the new location
-    CAtlList<CString> filesFav, DVDsFav, devicesFav;
+    std::list<CString> filesFav, DVDsFav, devicesFav;
     m_s->GetFav(FAV_FILE, filesFav);
     m_s->GetFav(FAV_DVD, DVDsFav);
     m_s->GetFav(FAV_DEVICE, devicesFav);
@@ -1406,24 +1470,23 @@ void CMPlayerCApp::WriteProfileVectorInt(CString strSection, CString strKey, std
 
 void CMPlayerCApp::PreProcessCommandLine()
 {
-    m_cmdln.RemoveAll();
+    m_cmdln.clear();
 
     for (int i = 1; i < __argc; i++) {
-        m_cmdln.AddTail(CString(__targv[i]).Trim(_T(" \"")));
+        m_cmdln.push_back(CString(__targv[i]).Trim(_T(" \"")));
     }
 }
 
 bool CMPlayerCApp::SendCommandLine(HWND hWnd)
 {
-    if (m_cmdln.IsEmpty()) {
+    if (m_cmdln.empty()) {
         return false;
     }
 
     int bufflen = sizeof(DWORD);
 
-    POSITION pos = m_cmdln.GetHeadPosition();
-    while (pos) {
-        bufflen += (m_cmdln.GetNext(pos).GetLength() + 1) * sizeof(TCHAR);
+    for (const CString& s : m_cmdln) {
+        bufflen += (s.GetLength() + 1) * sizeof(TCHAR);
     }
 
     CAutoVectorPtr<BYTE> buff;
@@ -1433,12 +1496,10 @@ bool CMPlayerCApp::SendCommandLine(HWND hWnd)
 
     BYTE* p = buff;
 
-    *(DWORD*)p = (DWORD)m_cmdln.GetCount();
+    *(DWORD*)p = (DWORD)m_cmdln.size();
     p += sizeof(DWORD);
 
-    pos = m_cmdln.GetHeadPosition();
-    while (pos) {
-        const CString& s = m_cmdln.GetNext(pos);
+    for (const CString& s : m_cmdln) {
         int len = (s.GetLength() + 1) * sizeof(TCHAR);
         memcpy(p, s, len);
         p += len;
@@ -1802,8 +1863,7 @@ static CMPCThemeScrollBarRenderer* GetScrollBarRenderer(HWND hWnd) {
 
     // Themed scrollbars not available in classic mode = !IsThemeActive()
     if (pWnd && sbrIsThemeActive) {
-        static BOOL cachedThemedControls = AppNeedsThemedControls();
-        if (cachedThemedControls) {
+        if (AppNeedsThemedControls()) { //not cached: the theme can change while the player runs
             CMPCThemeScrollBarRenderer* pRenderer = DYNAMIC_DOWNCAST(CMPCThemePlayerListCtrl, pWnd);
             if (pRenderer) {
                 return pRenderer;
@@ -2115,6 +2175,8 @@ BOOL CMPlayerCApp::InitInstance()
 
     m_s->ParseCommandLine(m_cmdln);
 
+    m_bHeadlessCmdLine = (m_s->nCLSwitches & CLSW_THUMBNAILS) != 0;
+
     VERIFY(SetCurrentDirectory(PathUtils::GetProgramPath()));
 
     if (m_s->nCLSwitches & (CLSW_HELP | CLSW_UNRECOGNIZEDSWITCH)) { // show commandline help window
@@ -2149,7 +2211,7 @@ BOOL CMPlayerCApp::InitInstance()
         // Remove the current playlist if it exists
         CString strSavePath;
         if (GetPlaylistSavePath(strSavePath)) {
-            CPath playlistPath;
+            CLongPath playlistPath;
             playlistPath.Combine(strSavePath, _T("default.mpcpl"));
 
             if (playlistPath.FileExists()) {
@@ -2160,7 +2222,7 @@ BOOL CMPlayerCApp::InitInstance()
         }
     }
 
-    if ((m_s->nCLSwitches & CLSW_CLOSE) && m_s->slFiles.IsEmpty()) { // "/close" switch and empty file list
+    if ((m_s->nCLSwitches & CLSW_CLOSE) && m_s->slFiles.empty()) { // "/close" switch and empty file list
         return FALSE;
     }
 
@@ -2265,7 +2327,7 @@ BOOL CMPlayerCApp::InitInstance()
         // to redirect, the selection arrives through IDropTarget once this instance has
         // registered its class objects, and exiting here would fail Explorer's activation.
         const bool bEmbedding = !!(m_s->nCLSwitches & CLSW_EMBEDDING);
-        if (!bEmbedding && ((m_s->nCLSwitches & CLSW_ADD) || !(m_s->GetAllowMultiInst() || m_s->nCLSwitches & CLSW_NEW || m_cmdln.IsEmpty()))) {
+        if (!bEmbedding && ((m_s->nCLSwitches & CLSW_ADD) || !(m_s->GetAllowMultiInst() || m_s->nCLSwitches & CLSW_NEW || m_cmdln.empty()))) {
             // The first instance owns this mutex until it has created its window, so waiting
             // for it means waiting for startup to finish. Release it again straight away:
             // holding it across the send serialized every redirecting process, so one slow
@@ -2315,6 +2377,7 @@ BOOL CMPlayerCApp::InitInstance()
     m_s->MigrateSettings(); // migrate old settings
     m_s->LoadSettings();    // read settings
     m_s->UpdateSettings();  // update settings
+    CMPCThemeUtil::applyNativeMenuMode();
 
     #if !defined(_DEBUG) && USE_DRDUMP_CRASH_REPORTER
     if (m_s->bEnableCrashReporter) {
@@ -2354,7 +2417,7 @@ BOOL CMPlayerCApp::InitInstance()
     }
 
     try {
-        pFrame->m_controls.LoadState();
+        pFrame->Controls().LoadState();
     } catch (...) {
         MessageBoxW(nullptr, L"MPC-HC encountered a problem during initialization of its control bars", L"MPC-HC", MB_ICONERROR | MB_OK);
         return FALSE;
@@ -2362,8 +2425,8 @@ BOOL CMPlayerCApp::InitInstance()
 
     CPoint borderAdjustDirection;
     pFrame->SetDefaultWindowRect((m_s->nCLSwitches & CLSW_MONITOR) ? m_s->iMonitor : 0);
-    if (!m_s->slFiles.IsEmpty()) {
-        pFrame->m_controls.DelayShowNotLoaded(true);
+    if (!m_s->slFiles.empty()) {
+        pFrame->Controls().DelayShowNotLoaded(true);
     }
     // Apply the persistent startup view preset, unless a command-line /viewpreset overrides it (applied later).
     if (!(m_s->nCLSwitches & (CLSW_PRESET1 | CLSW_PRESET2 | CLSW_PRESET3 | CLSW_PRESET4))) {
@@ -2409,13 +2472,14 @@ BOOL CMPlayerCApp::InitInstance()
         scroll to the current file in the playlist.  We call after activating
         the frame to fix this issue.
     */
-    pFrame->m_wndPlaylistBar.LoadPlaylist(pFrame->GetRecentFile());
+    pFrame->PlaylistBar().LoadPlaylist(pFrame->m_favorites.GetRecentFile());
 
     pFrame->UpdateWindow();
 
 
     if (bMinimized && bMaximized) {
         WINDOWPLACEMENT wp;
+        wp.length = sizeof(wp);
         GetWindowPlacement(*pFrame, &wp);
         wp.flags = WPF_RESTORETOMAXIMIZED;
         SetWindowPlacement(*pFrame, &wp);
@@ -2664,6 +2728,11 @@ int CMPlayerCApp::ExitInstance()
         m_s = nullptr;
     }
 
+    if (m_bRelaunchWithReset) {
+        // the frame is gone, so the new instance does not have to wait for it
+        ShellExecute(nullptr, _T("open"), PathUtils::GetProgramPath(true), _T("/reset"), nullptr, SW_SHOWNORMAL);
+    }
+
     CMPCPngImage::CleanUp();
 
     MH_Uninitialize();
@@ -2709,7 +2778,7 @@ void CMPlayerCApp::OnAppAbout()
 void CMPlayerCApp::SetClosingState()
 {
     m_fClosingState = true;
-#if USE_DRDUMP_CRASH_REPORTER & (MPC_VERSION_PATCH < 2) & (MPC_VERSION_REV < 10)
+#if USE_DRDUMP_CRASH_REPORTER & (MPC_VERSION_PATCH < 2) & (MPC_VERSION_REV < 10) & 0
     DisableCrashReporter();
 #endif
 }

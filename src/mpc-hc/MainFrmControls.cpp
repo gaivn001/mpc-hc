@@ -295,7 +295,7 @@ CSize CMainFrameControls::GetDockZonesMinSize(unsigned uSaneFallback)
 bool CMainFrameControls::PanelsCoverVideo() const
 {
     const auto& s = AfxGetAppSettings();
-    return m_pMainFrame->IsFullScreenMainFrame() && !m_pMainFrame->m_bIsMPCVRExclusiveMode ||
+    return m_pMainFrame->IsFullScreenMainFrame() && !m_pMainFrame->IsMPCVRExclusiveMode() ||
         (!m_pMainFrame->IsD3DFullScreenMode() && s.bHideWindowedControls && s.bHideFullscreenControls && s.bHideFullscreenDockedPanels &&
                                            s.eHideFullscreenControlsPolicy != CAppSettings::HideFullscreenControlsPolicy::SHOW_NEVER);
 }
@@ -303,7 +303,7 @@ bool CMainFrameControls::PanelsCoverVideo() const
 bool CMainFrameControls::ToolbarsCoverVideo() const
 {
     const auto& s = AfxGetAppSettings();
-    return m_pMainFrame->IsFullScreenMainFrame() && !m_pMainFrame->m_bIsMPCVRExclusiveMode ||
+    return m_pMainFrame->IsFullScreenMainFrame() && !m_pMainFrame->IsMPCVRExclusiveMode() ||
         (!m_pMainFrame->IsD3DFullScreenMode() && s.bHideWindowedControls && s.bHideFullscreenControls &&
                                            s.eHideFullscreenControlsPolicy != CAppSettings::HideFullscreenControlsPolicy::SHOW_NEVER);
 }
@@ -316,26 +316,34 @@ bool ToolbarInputActive(CPlayerBar *bar) {
         return false;
     }
 
-    if (capture == bar->m_hWnd) {
+    // capture anywhere inside the bar (e.g. a drag, or selecting text in an edit)
+    if (capture && (capture == bar->m_hWnd || ::IsChild(bar->m_hWnd, capture))) {
         return true;
     }
 
-    if (CWnd* pChildDialog = bar->GetWindow(GW_CHILD)) {
-        CWnd* pChild = pChildDialog->GetWindow(GW_CHILD);
-        while (pChild) {
-            if (CComboBox* cb = DYNAMIC_DOWNCAST(CComboBox, pChild)) {
-                COMBOBOXINFO cbi = { sizeof(COMBOBOXINFO) };
-                if (cb->GetComboBoxInfo(&cbi)) {
-                    if (cbi.hwndList == capture) {
-                        return true;
+    // an edit with focus anywhere inside the bar, including the playlist's inline label edit
+    if (focus && ::IsChild(bar->m_hWnd, focus)) {
+        TCHAR className[16];
+        if (::GetClassName(focus, className, _countof(className)) && !_tcsicmp(className, WC_EDIT)) {
+            return true;
+        }
+    }
+
+    // a dropped combo list is not a descendant of the bar
+    if (capture) {
+        if (CWnd* pChildDialog = bar->GetWindow(GW_CHILD)) {
+            CWnd* pChild = pChildDialog->GetWindow(GW_CHILD);
+            while (pChild) {
+                if (CComboBox* cb = DYNAMIC_DOWNCAST(CComboBox, pChild)) {
+                    COMBOBOXINFO cbi = { sizeof(COMBOBOXINFO) };
+                    if (cb->GetComboBoxInfo(&cbi)) {
+                        if (cbi.hwndList == capture) {
+                            return true;
+                        }
                     }
                 }
-            } else if (CEdit* e = DYNAMIC_DOWNCAST(CEdit, pChild)) {
-                if (e->m_hWnd == focus) {
-                    return true;
-                }
+                pChild = pChild->GetNextWindow();
             }
-            pChild = pChild->GetNextWindow();
         }
     }
     return false;
@@ -381,10 +389,10 @@ void CMainFrameControls::UpdateToolbarsVisibility()
     bool bRecalcLayout = false;
 
     bool bExclSeekbar = false;
-    if (m_pMainFrame->IsFullScreenMainFrame() && (mls == MLS::LOADED) && m_pMainFrame->m_pMVRS) {
+    if (m_pMainFrame->IsFullScreenMainFrame() && (mls == MLS::LOADED) && m_pMainFrame->Graph().m_pMVRS) {
         BOOL bOptExcl = FALSE, bOptExclSeekbar = FALSE;
-        VERIFY(m_pMainFrame->m_pMVRS->SettingsGetBoolean(L"enableExclusive", &bOptExcl));
-        VERIFY(m_pMainFrame->m_pMVRS->SettingsGetBoolean(L"enableSeekbar", &bOptExclSeekbar));
+        VERIFY(m_pMainFrame->Graph().m_pMVRS->SettingsGetBoolean(L"enableExclusive", &bOptExcl));
+        VERIFY(m_pMainFrame->Graph().m_pMVRS->SettingsGetBoolean(L"enableSeekbar", &bOptExclSeekbar));
         bExclSeekbar = (bOptExcl && bOptExclSeekbar);
     } else if (m_bDelayShowNotLoaded && st.bLastHaveExclusiveSeekbar) {
         bExclSeekbar = true;
@@ -397,7 +405,7 @@ void CMainFrameControls::UpdateToolbarsVisibility()
         // hide completely
         mask.hide(maskAll);
     } else if (bCanAutoHide) {
-        if (m_pMainFrame->m_wndSeekBar.DraggingThumb() || m_pMainFrame->m_bTBDropdownActive) {
+        if (m_pMainFrame->SeekBar().DraggingThumb() || m_pMainFrame->IsToolBarDropdownActive()) {
             // show bottom while dragging the seekbar thumb
             mask.show(DOCK_BOTTOM);
         } else {
@@ -453,8 +461,8 @@ void CMainFrameControls::UpdateToolbarsVisibility()
                     m_pMainFrame->GetClientRect(clientRect);
                     CRect exclSeekbarRect;
                     if (bExclSeekbar) {
-                        if (!m_pMainFrame->m_pMVRI
-                                || FAILED(m_pMainFrame->m_pMVRI->GetRect("seekbarRect", exclSeekbarRect))) {
+                        if (!m_pMainFrame->Graph().m_pMVRI
+                                || FAILED(m_pMainFrame->Graph().m_pMVRI->GetRect("seekbarRect", exclSeekbarRect))) {
                             exclSeekbarRect = clientRect;
                             exclSeekbarRect.top = 56;
                         }
@@ -516,7 +524,7 @@ void CMainFrameControls::UpdateToolbarsVisibility()
             if (!testCapture() && !testHovering() &&
                     ePolicy == CAppSettings::HideFullscreenControlsPolicy::SHOW_WHEN_CURSOR_MOVED &&
                     bOnWindow && !CMouse::PointEqualsImprecise(screenPoint, st.lastShowPoint) &&
-                    !m_pMainFrame->m_wndView.Dragging() && uTimeout > 0) {
+                    !m_pMainFrame->View().Dragging() && uTimeout > 0) {
                 // show when corresponding hide policy is used, not hovering, non-zero timeout, the cursor moved, and not dragging
                 mask.show(maskAll);
             }
@@ -647,7 +655,8 @@ void CMainFrameControls::UpdateToolbarsVisibility()
                 if (it != m_panelZones.end()) {
                     const auto& panels = it->second;
                     for (const auto panel : panels) {
-                        if (m_panels[panel]->HasActivePopup()) {
+                        // hiding another panel of the zone moves this one and ends its input
+                        if (m_panels[panel]->HasActivePopup() || ToolbarInputActive(m_panels[panel])) {
                             mask.maskHide &= ~zone;
                             break;
                         }

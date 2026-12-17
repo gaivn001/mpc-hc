@@ -137,11 +137,11 @@ BOOL CPPageWebServer::OnApply()
     if (CMainFrame* pMainFrame = AfxGetMainFrame()) {
         if (m_fEnableWebServer) {
             if (fRestart) {
-                pMainFrame->StopWebServer();
+                pMainFrame->m_api.StopWebServer();
             }
-            pMainFrame->StartWebServer(m_nWebServerPort);
+            pMainFrame->m_api.StartWebServer(m_nWebServerPort);
         } else {
-            pMainFrame->StopWebServer();
+            pMainFrame->m_api.StopWebServer();
         }
     }
 
@@ -156,7 +156,7 @@ CString CPPageWebServer::GetCurWebRoot()
     GetDlgItem(IDC_EDIT2)->GetWindowText(WebRoot);
     WebRoot.Replace('/', '\\');
 
-    CPath path;
+    CLongPath path;
     path.Combine(PathUtils::GetProgramPath(), WebRoot);
     return path.IsDirectory() ? (LPCTSTR)path : _T("");
 }
@@ -225,7 +225,7 @@ void CPPageWebServer::OnBnClickedButton1()
 {
     CString dir = GetCurWebRoot();
     if (PickDir(dir)) {
-        CPath path;
+        CLongPath path;
         if (path.RelativePathTo(PathUtils::GetProgramPath(), FILE_ATTRIBUTE_DIRECTORY, dir, FILE_ATTRIBUTE_DIRECTORY)) {
             dir = (LPCTSTR)path;
         }

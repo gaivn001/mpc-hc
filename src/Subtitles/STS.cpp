@@ -1473,15 +1473,13 @@ static bool OpenSami(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
             if ((i = ubuff.Find(L"<SYNC START=")) >= 0) {
                 int time = 0;
 
-                for (i = 12; i < ubuff.GetLength(); i++) {
-                    if (ubuff[i] != '>' && ubuff[i] != 'M') {
-                        if (iswdigit(ubuff[i])) {
-                            time *= 10;
-                            time += ubuff[i] - 0x30;
-                        }
-                    } else {
-                        break;
-                    }
+                i += 12; // length of "<SYNC START="
+                if (i < ubuff.GetLength() && (ubuff[i] == '"' || ubuff[i] == '\'')) {
+                    i++;
+                }
+                // 9 digits keep the value well inside an int
+                for (int digits = 0; i < ubuff.GetLength() && iswdigit(ubuff[i]) && digits < 9; i++, digits++) {
+                    time = time * 10 + (ubuff[i] - L'0');
                 }
 
                 ret.Add(
@@ -1754,7 +1752,6 @@ static bool LoadUUEFont(CTextFile* file, CString firstfontname)
 bool OpenSubStationAlpha(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
 {
     bool fRet = false;
-    int style_version = 3;
     CStringW buff;
     int ignore_count = 0;
     bool first_line = true;
@@ -1926,7 +1923,7 @@ bool OpenSubStationAlpha(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
                     style->relativeTo = (STSStyle::RelativeTo)GetInt(pszBuff, nBuffLength);
                 }
 
-                if (style_version <= 4)  {
+                if (style_param == style_param_v4 || style_param == style_param_v3 || style_param == style_param_var1)  {
                     style->colors[2] = style->colors[3];    // style->colors[2] is used for drawing the outline
                     alpha = std::max(std::min(alpha, 0xff), 0);
                     for (size_t i = 0; i < 3; i++) {
@@ -1934,7 +1931,7 @@ bool OpenSubStationAlpha(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
                     }
                     style->alpha[3] = 0x80;
                 }
-                if (style_version >= 5) {
+                if (style_param == style_param_v4p || style_param == style_param_v4pp)  {
                     for (size_t i = 0; i < 4; i++) {
                         style->alpha[i] = (BYTE)(style->colors[i] >> 24);
                         style->colors[i] &= 0xffffff;
@@ -1948,7 +1945,7 @@ bool OpenSubStationAlpha(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
                 style->outlineWidthY = std::max(style->outlineWidthY, 0.0);
                 style->shadowDepthX = std::max(style->shadowDepthX, 0.0);
                 style->shadowDepthY = std::max(style->shadowDepthY, 0.0);
-                if (style_version <= 4) {
+                if (style_param == style_param_v4 || style_param == style_param_v3 || style_param == style_param_var1)  {
                     style->scrAlignment = (style->scrAlignment & 4) ? ((style->scrAlignment & 3) + 6) // top
                                           : (style->scrAlignment & 8) ? ((style->scrAlignment & 3) + 3) // mid
                                           : (style->scrAlignment & 3); // bottom
@@ -2021,15 +2018,12 @@ bool OpenSubStationAlpha(CTextFile* file, CSimpleTextSubtitle& ret, int CharSet)
             }
         } else if (entry == L"scripttype") {
             if (buff.GetLength() >= 4 && !buff.Right(4).CompareNoCase(L"4.00")) {
-                style_version = 4;
                 style_param = style_param_v4;
                 ret.event_param = event_param_v4;
             } else if (buff.GetLength() >= 5 && !buff.Right(5).CompareNoCase(L"4.00+")) {
-                style_version = 5;
                 style_param = style_param_v4p;
                 ret.event_param = event_param_v4p;
             } else if (buff.GetLength() >= 6 && !buff.Right(6).CompareNoCase(L"4.00++")) {
-                style_version = 6;
                 style_param = style_param_v4pp;
                 ret.event_param = event_param_v4pp;
             }
@@ -2406,6 +2400,7 @@ CSimpleTextSubtitle::CSimpleTextSubtitle()
     , m_ePARCompensationType(EPCTDisabled)
     , m_dPARCompensation(1.0)
     , m_SubRendererSettings(GetSubRendererSettings())
+    , event_param(0b101111111011)
     , overrideANSICharset(0)
 #if USE_LIBASS
     , m_LibassContext(this)
@@ -2451,6 +2446,7 @@ void CSimpleTextSubtitle::Copy(CSimpleTextSubtitle& sts)
         m_bUsingPlayerDefaultStyle = sts.m_bUsingPlayerDefaultStyle;
         m_provider = sts.m_provider;
         m_eHearingImpaired = sts.m_eHearingImpaired;
+        event_param = sts.event_param;
         CopyStyles(sts.m_styles);
         m_segments.Copy(sts.m_segments);
         __super::Copy(sts);
@@ -2540,6 +2536,7 @@ void CSimpleTextSubtitle::Empty()
     m_storageRes = CSize(0, 0);
     m_playRes = CSize(0, 0);
     m_layoutRes = CSize(0, 0);
+    event_param = 0b101111111011;
     m_styles.Free();
     m_segments.RemoveAll();
     RemoveAll();
@@ -3271,7 +3268,7 @@ void CSimpleTextSubtitle::CreateSegments()
 void CSimpleTextSubtitle::FlushEventsLibass()
 {
     if (m_LibassContext.IsLibassActive()) {
-        ass_flush_events(m_LibassContext.m_track.get());
+        m_LibassContext.FlushEvents();
     }
 }
 
@@ -3392,11 +3389,13 @@ bool CSimpleTextSubtitle::Open(CTextFile* f, int CharSet, CString name) {
     for (int i: functs) {
         if (!OpenFuncts[i].open(f, *this, CharSet)) {
             if (!IsEmpty()) {
-                CString lastLine;
-                size_t n = CountLines(f, pos, f->GetPosition(), lastLine);
-                CString msg;
-                msg.Format(_T("Unable to parse the subtitle file. Syntax error at line %Iu:\n\"%s\""), n + 1, lastLine.GetString());
-                AfxMessageBox(msg, MB_OK | MB_ICONERROR);
+                if (f->GetFilePath().Find(L".txt") == -1) { // hide error for .txt files
+                    CString lastLine;
+                    size_t n = CountLines(f, pos, f->GetPosition(), lastLine);
+                    CString msg;
+                    msg.Format(_T("Unable to parse the subtitle file. Syntax error at line %Iu:\n\"%s\""), n + 1, lastLine.GetString());
+                    AfxMessageBox(msg, MB_OK | MB_ICONERROR);
+                }
                 Empty();
                 break;
             }

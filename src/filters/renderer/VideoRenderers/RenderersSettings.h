@@ -25,7 +25,8 @@
 
 enum {
     WM_REARRANGERENDERLESS = WM_APP + 1,
-    WM_RESET_DEVICE
+    WM_RESET_DEVICE,
+    WM_RESET_DEVICE_PREVIEW
 };
 
 #define WM_MYMOUSELAST WM_XBUTTONDBLCLK
@@ -102,6 +103,7 @@ public:
 
         // Other settings
         bool    bCacheShaders;
+        bool    bHLGToSDR;      // EVR-CP/Sync: show HLG (HDR) video with SDR colours
         CString sShaderCachePath;
 
         void    SetDefault();
@@ -118,6 +120,7 @@ public:
 
     int         subPicVerticalShift;
     double      fontScaleOverride;
+    int         iSubGlyphCacheMB = 64;
 
     CString     D3D9RenderDevice;
     void        UpdateData(bool fSave);

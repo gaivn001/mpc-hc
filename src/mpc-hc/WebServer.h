@@ -24,6 +24,8 @@
 #include <afxsock.h>
 #include <atlcoll.h>
 #include <atlpath.h>
+#include <atomic>
+#include "PathUtils.h"
 
 #define UTF8(str)     UTF16To8(TToW(str))
 #define UTF8Arg(str)  UrlEncode(UTF8(str))
@@ -45,6 +47,7 @@ class CWebServer
     static DWORD WINAPI StaticThreadProc(LPVOID lpParam);
     DWORD m_ThreadId;
     HANDLE m_hThread;
+    std::atomic<bool> m_bStopping{ false };
 
     CAutoPtrList<CWebClientSocket> m_clients;
 
@@ -52,7 +55,7 @@ class CWebServer
     static CAtlStringMap<RequestHandler, CStringA> m_internalpages;
     static CAtlStringMap<UINT, CStringA> m_downloads;
     static CAtlStringMap<CStringA, CStringA> m_mimes;
-    CPath m_webroot;
+    CLongPath m_webroot;
 
     CAtlStringMap<> m_cgi;
     bool CallCGI(CWebClientSocket* pClient, CStringA& hdr, CStringA& body, CStringA& mime);
@@ -62,6 +65,10 @@ public:
     virtual ~CWebServer();
 
     static void Init();
+
+    // set once the destructor starts waiting for the thread; requests then get
+    // a 503 rather than starting commands or opens while the player closes
+    bool IsStopping() const { return m_bStopping; }
 
     static void Deploy(CString dir);
 

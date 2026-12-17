@@ -360,13 +360,18 @@ bool CFileAssoc::SetFileAssociation(CString strExt, CString strProgID, bool bReg
 
 bool CFileAssoc::IsRegistered(CString ext) const
 {
+    return IsRegistered(ext, m_pAAR);
+}
+
+bool CFileAssoc::IsRegistered(CString ext, IApplicationAssociationRegistration* pAAR) const
+{
     BOOL bIsDefault = FALSE;
     CString strProgID = PROGID + ext;
 
     if (IsWindows8OrGreater()) {
         bIsDefault = TRUE; // Check only if MPC-HC is registered as able to handle that format, not if it's the default.
-    } else if (m_pAAR) {
-        m_pAAR->QueryAppIsDefault(ext, AT_FILEEXTENSION, AL_EFFECTIVE, m_strRegisteredAppName, &bIsDefault);
+    } else if (pAAR) {
+        pAAR->QueryAppIsDefault(ext, AT_FILEEXTENSION, AL_EFFECTIVE, m_strRegisteredAppName, &bIsDefault);
     }
 
     // Check if association is for this instance of MPC-HC
@@ -647,31 +652,43 @@ bool CFileAssoc::GetAssociatedExtensions(const CMediaFormats& mf, CAtlList<CStri
 
 bool CFileAssoc::GetAssociatedExtensionsFromRegistry(CAtlList<CString>& exts)
 {
+    LoadAAR();
+    return GetAssociatedExtensionsFromRegistry(exts, m_pAAR);
+}
+
+bool CFileAssoc::GetAssociatedExtensionsFromRegistry(CAtlList<CString>& exts, IApplicationAssociationRegistration* pAAR) const
+{
     exts.RemoveAll();
 
     CRegKey rkHKCR(HKEY_CLASSES_ROOT);
     LONG ret;
     DWORD i = 0;
     CString keyName, ext;
-    DWORD len = MAX_PATH;
+    DWORD bufLen = MAX_PATH;
+    DWORD len = bufLen;
 
-    LoadAAR();
-
-    while ((ret = rkHKCR.EnumKey(i, keyName.GetBuffer(len), &len)) != ERROR_NO_MORE_ITEMS) {
+    while ((ret = rkHKCR.EnumKey(i, keyName.GetBuffer(bufLen), &len)) != ERROR_NO_MORE_ITEMS) {
         if (ret == ERROR_SUCCESS) {
             keyName.ReleaseBuffer(len);
 
             if (keyName.Find(PROGID) == 0) {
                 ext = keyName.Mid(_countof(PROGID) - 1);
 
-                if (IsRegistered(ext)) {
+                if (IsRegistered(ext, pAAR)) {
                     exts.AddTail(ext);
                 }
             }
 
             i++;
-            len = MAX_PATH;
+        } else {
+            keyName.ReleaseBuffer(0);
+            // retry the same index with a bigger buffer, give up on anything else
+            if (ret != ERROR_MORE_DATA || bufLen >= 32768) {
+                break;
+            }
+            bufLen *= 2;
         }
+        len = bufLen;
     }
 
     return !exts.IsEmpty();
@@ -729,6 +746,9 @@ static HRESULT CALLBACK TaskDialogCallbackProc(HWND hwnd, UINT uNotification, WP
 
 void CFileAssoc::CheckIconsAssocThread()
 {
+    // the AAR, ShellExecuteEx and SHChangeNotify below all want COM on this thread
+    const HRESULT hrCoInit = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
     UINT nLastVersion = AfxGetApp()->GetProfileInt(IDS_R_SETTINGS, IDS_RS_ICON_LIB_VERSION, 0);
 
     if (auto iconLib = GetIconLib()) {
@@ -736,7 +756,13 @@ void CFileAssoc::CheckIconsAssocThread()
 
         CAtlList<CString> registeredExts;
 
-        if (nCurrentVersion != nLastVersion && GetAssociatedExtensionsFromRegistry(registeredExts)) {
+        // Only Windows 7 needs the AAR. Keep it local: m_pAAR belongs to the UI thread's apartment
+        CComPtr<IApplicationAssociationRegistration> pAAR;
+        if (nCurrentVersion != nLastVersion && !IsWindows8OrGreater()) {
+            pAAR.CoCreateInstance(CLSID_ApplicationAssociationRegistration, nullptr, CLSCTX_INPROC);
+        }
+
+        if (nCurrentVersion != nLastVersion && GetAssociatedExtensionsFromRegistry(registeredExts, pAAR)) {
             iconLib->SaveVersion();
             if (!IsUserAnAdmin()) {
                 TASKDIALOGCONFIG config;
@@ -774,6 +800,10 @@ void CFileAssoc::CheckIconsAssocThread()
                 SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
             }
         }
+    }
+
+    if (SUCCEEDED(hrCoInit)) {
+        CoUninitialize();
     }
 
     m_checkIconsAssocInactiveEvent.Set();
